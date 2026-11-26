@@ -36,7 +36,7 @@ the npm packages (see the README.txt next to them), not loaded from a CDN. Docke
 ```
 src/MatShape
   Program.cs                 composition root: services, cookie auth (+ MatIdentity), antiforgery header, razor conventions, rate limit, static files (no-cache without ?v=), endpoints
-  Infrastructure.cs          HealthCheck (--healthcheck), Database.MigrateWithRetry, SecurityHeaders (CSP: no inline script/style, 'wasm-unsafe-eval' for the kernel; /lib/occt alone (the STEP reader in a worker) also 'unsafe-eval'), MaintenanceService, EmptyStringBinderProvider
+  Infrastructure.cs          HealthCheck (--healthcheck), Database.MigrateWithRetry, Database.SeedAdmin (a headless install: MATSHAPE_ADMIN_PASSWORD creates admin@matshape.local while there is no user; it does not count as a person for the first MatIdentity sign-in), SecurityHeaders (CSP: no inline script/style, 'wasm-unsafe-eval' for the kernel; /lib/occt alone (the STEP reader in a worker) also 'unsafe-eval'), MaintenanceService, EmptyStringBinderProvider
   Data/                      Entities.cs (User, UserSession, Document, DocumentMember, PartStudio, DocumentVersion, SystemSetting), AppDbContext.cs, Migrations/
   Services/Documents/        THE business layer, static classes (permission check in every function):
                              DocumentAccess (Actor = person and/or link token -> DocumentRole; null = "not found"; an administrator has NO access to the documents of others),

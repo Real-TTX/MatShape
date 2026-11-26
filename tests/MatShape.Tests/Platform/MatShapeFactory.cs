@@ -38,7 +38,7 @@ public class MatShapeFactory : WebApplicationFactory<Program>
         MatPlatformSettings.AuthorityVariable, MatPlatformSettings.ClientIdVariable, MatPlatformSettings.ClientSecretVariable, MatPlatformSettings.InternalUrlVariable,
         MatPlatformSettings.AppInternalUrlVariable, MatFrameAncestors.Variable,
         MatSmtpSettings.HostVariable, MatSmtpSettings.PortVariable, MatSmtpSettings.UsernameVariable, MatSmtpSettings.PasswordVariable, MatSmtpSettings.FromVariable,
-        MatSmtpSettings.TlsVariable,
+        MatSmtpSettings.TlsVariable, Database.AdminPasswordVariable,
     ];
 
     private readonly string _data = Path.Combine(Path.GetTempPath(), "matshape-tests-" + Guid.NewGuid().ToString("N"));

@@ -313,6 +313,7 @@ when it installs MatShape.
 |---|---|
 | `ConnectionStrings__Default` | PostgreSQL (default in the image: `Host=db;Database=matshape;Username=matshape;Password=matshape`) |
 | `DataDirectory` | Folder of the session keys, the encrypted AI secrets and the connections (`matplatform/`); default `/data`, the volume `web-data` |
+| `MATSHAPE_ADMIN_PASSWORD` | A headless install: while there is no user, the administrator `admin@matshape.local` is created with this password at the start (at least 10 characters), so the registration is closed from the start. Mattiverse sets a generated value. Empty = as before: the first account that registers is the administrator |
 | `MAT_API_KEY` | Key for the platform API `/api/*` (header `X-Api-Key`) |
 | `MAT_PUBLIC_URL` | The public address of MatShape (for the document links and the links in e-mails); set = *Administration → System* only shows it. Mattiverse sets it once MatShape has an address of its own |
 | `MAT_FRAME_ANCESTORS` | Addresses that may show MatShape in a frame (the window of Mattiverse); Mattiverse sets it |

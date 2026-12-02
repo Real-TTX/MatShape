@@ -7,7 +7,7 @@
     var themeAttr = user is not null && user.Theme is "light" or "dark" ? $" data-theme=\"{user.Theme}\"" : string.Empty;
 }
 <!DOCTYPE html>
-<html @ClientTexts.RootAttributes() data-app="@Ui.AppId" data-scheme="@(user?.Scheme ?? "standard")" data-user="@(user?.Id.ToString() ?? string.Empty)"@Html.Raw(themeAttr) class="ms-studiopage">
+<html @ClientTexts.RootAttributes() data-app="@Ui.AppId" data-look="airy" data-scheme="@(user?.Scheme ?? "standard")" data-user="@(user?.Id.ToString() ?? string.Empty)"@Html.Raw(themeAttr) class="ms-studiopage">
 <head>
     <meta charset="utf-8" />
     @* the 3D view turns, pans and zooms itself (pinch included): the page must not zoom or scroll by itself *@

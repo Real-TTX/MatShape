@@ -9,7 +9,7 @@ extrude, revolve, sweep, loft, fillet, chamfer, hole, shell, rib, draft, thread,
 an account (editor / viewer) or through a read-only **link**; named **versions** keep the state of a whole document. Part of the Mat family: sign-in through **MatIdentity**, mail through
 **MatSMTP**, the platform contract for **Mattiverse** (all optional, switched on by environment variables).
 
-Stack: ASP.NET Core on **.NET 10**, C#, **Razor Pages**, EF Core + **PostgreSQL**, the **MatUi** toolkit of the sister project MatDesign (`wwwroot/matui`, release 0.9.3, copied: never edit by hand),
+Stack: ASP.NET Core on **.NET 10**, C#, **Razor Pages**, EF Core + **PostgreSQL**, the **MatUi** toolkit of the sister project MatDesign (`wwwroot/matui`, release 0.13.0, copied: never edit by hand),
 plain JavaScript ES modules without a build step. The geometry kernel is **Manifold** (WebAssembly, `wwwroot/lib/manifold`), the 3D view **three.js** (`wwwroot/lib/three`); both are copies of
 the npm packages (see the README.txt next to them), not loaded from a CDN. Docker-first. Web port **3939** (pgAdmin 3940, local Postgres 3941). UI languages: English and German (catalog in
 `Resources/Texts/*.json`). Accent: green `#3cb764` (text on it is near black: `--mat-app-on-accent`; accent text `#1d7a3c`, dark mode `#5fd384`).
@@ -155,7 +155,7 @@ every icon of the definition must be in the MatUi sprite (an icon of `app-icons.
 
 **UI (MatDesign rules)**: CRUD = list page (toolbar above, table/gallery, pager under it, actions left below) + separate edit page (Save, Back, space, Delete); a document has **tabs** (General, People,
 Link, Versions) that are pages of their own. The editor is the special UI of the app (like a designer in a designer app): its own page without the menu, built on the tokens of the toolkit.
-Icons via `Ui.Icon` (toolkit sprite + `wwwroot/img/app-icons.svg`; a missing name is a bug). Every `td` has `data-label`. The version at the foot of the menu links to `/About`.
+Icons via `Ui.Icon` (toolkit sprite + `wwwroot/img/app-icons.svg`; a missing name is a bug). Every `td` has `data-label`. The version at the foot of the menu links to `/About`. The look is `airy` (`data-look` on `<html>` in every layout, MatDesign rule COLOR-12).
 
 **Code**: Microsoft C# guidelines, file-scoped namespaces, `.editorconfig`. The business layer is static classes taking the `AppDbContext` and the actor. No database queries in page models or views
 beyond calling the business layer. English identifiers and comments, UI texts only in the catalog.

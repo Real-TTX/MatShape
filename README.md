@@ -129,7 +129,7 @@ checks it and decides who may see and change what.
 **Interface**
 - English and German, light and dark, **PWA** (installable, iOS safe areas), the feature list becomes a drawer on a phone
 - **Your data (GDPR)**: download everything as JSON, delete the account for good
-- Design from [MatDesign](https://github.com/Real-TTX/MatDesign) (MatUi 0.9.3)
+- Design from [MatDesign](https://github.com/Real-TTX/MatDesign) (MatUi 0.13.0)
 
 ## Screenshots
 

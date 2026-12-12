@@ -394,7 +394,7 @@ With `MATSHAPE_TEST_DB` set (e.g. `Host=localhost;Port=3941;Username=matshape;Pa
 the local stack runs), the database tests run too – each creates, migrates and drops a database of its own. A test checks
 that every text key of the server and the editor exists in English and German.
 
-The real tests are end to end in a browser (Playwright with the installed Edge): register, sketch with the mouse,
+The real tests are end to end in a browser (Playwright's own headless shell): register, sketch with the mouse,
 constraints and dimensions, extrude, undo, offline, the link as a guest, a phone, dark mode. The geometry can also be
 tested in Node: import `wwwroot/js/cad/model.js` with a Manifold kernel and call `regenerate(kernel, content, 'mm')`.
 

@@ -42,7 +42,7 @@ the exact one; the 3D view is **three.js** (`wwwroot/lib/three`). All are copies
 src/MatShape
   Program.cs                 composition root: services, cookie auth (+ MatIdentity), antiforgery header, razor conventions, rate limit, static files (no-cache without ?v=), endpoints
   Infrastructure.cs          HealthCheck (--healthcheck), Database.MigrateWithRetry, Database.SeedAdmin (a headless install: MATSHAPE_ADMIN_PASSWORD creates admin@matshape.local while there is no user; it does not count as a person for the first MatIdentity sign-in), SecurityHeaders (CSP: no inline script/style, 'wasm-unsafe-eval' for the kernels; the scripts of the two OpenCascade workers, js/cad/kernel/worker.js and /lib/occt, alone also 'unsafe-eval'),
-                             OldAddresses (/Documents/... -> 301 /Models/..., /live/documents/... answered as /live/models/...), MaintenanceService, EmptyStringBinderProvider
+                             OldAddresses (/Documents/... -> 302 /Models/..., /live/documents/... answered as /live/models/...), MaintenanceService, EmptyStringBinderProvider
   Data/                      Entities.cs (User, UserSession, Model, ModelMember, Folder, PartStudio, ModelVersion, StudioChange, SystemSetting), AppDbContext.cs, Migrations/
                              (ModelsAndFolders renames the Document tables BY HAND – a scaffolded rename drops and creates tables; FolderTests checks that data survives)
   Services/Models/           THE business layer, static classes (permission check in every function):

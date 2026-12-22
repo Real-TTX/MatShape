@@ -287,6 +287,15 @@ public sealed class VersionTests
         Assert.Empty(StudioDiff.Compare(after, after));
         Assert.Empty(StudioDiff.Compare("""{"features":[],"parts":{}}""", """{"parts":{},"features":[],"rollback":null}"""));
 
+        // entries with the same id are still two, however many there are, and none is taken for another one
+        static string Instances(IEnumerable<string> ids) => "{\"features\":[],\"assembly\":{\"instances\":[" + string.Join(",", ids.Select(i => $"{{\"id\":\"{i}\"}}")) + "],\"mates\":[]}}";
+        Assert.Equal(3, StudioDiff.Compare("{}", Instances(["a", "a", "a'2"])).Count(i => i.Kind == DiffKind.Added));
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        Assert.Equal(20_000, StudioDiff.Compare("{}", Instances(Enumerable.Repeat("a", 20_000))).Count(i => i.Kind == DiffKind.Added));
+        var wide = "{\"features\":[],\"assembly\":{" + string.Join(",", Enumerable.Range(0, 20_000).Select(i => $"\"k{i}\":{i}")) + "}}";
+        StudioDiff.Compare(wide, wide.Replace("\"k7\":7", "\"k7\":8"));
+        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(5), $"{clock.Elapsed}");
+
         // another sketch: told by the names of the sketches, each as it was called then
         var sketch = StudioDiff.Compare(
             """{"features":[{"id":"s1","type":"sketch","name":"Outline"},{"id":"e","type":"extrude","params":{"sketch":"s1"}}]}""",

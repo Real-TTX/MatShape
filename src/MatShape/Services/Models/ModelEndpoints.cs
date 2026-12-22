@@ -90,7 +90,7 @@ public static class ModelEndpoints
         }).AddEndpointFilter(Antiforgery);
 
         live.MapPost("/models/{id:long}/studios", async (long id, NameRequest body, HttpContext http, AppDbContext db, CurrentUser me) =>
-            Answer(await StudioService.AddAsync(db, me.RequiredId, id, body.Name, StudioContent.ForKind(body.Kind), http.RequestAborted))).AddEndpointFilter(Antiforgery);
+            Answer(await StudioService.AddAsync(db, me.RequiredId, id, body.Name, StudioContent.ForKind(body.Kind) ?? (OldAddresses.FromOldEditor(http) ? StudioContent.FirstFormatEmpty : null), http.RequestAborted))).AddEndpointFilter(Antiforgery);
 
         live.MapPost("/studios/{id:long}/duplicate", async (long id, HttpContext http, AppDbContext db, CurrentUser me) =>
             Answer(await StudioService.DuplicateAsync(db, me.RequiredId, id, Text.T("Models.CopyWord"), http.RequestAborted))).AddEndpointFilter(Antiforgery);

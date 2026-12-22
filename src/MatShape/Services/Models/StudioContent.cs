@@ -29,6 +29,9 @@ public static class StudioContent
     /// <summary>An assembly tab: instances of parts of the Part Studios, placed by mates.</summary>
     public const string AssemblyEmpty = """{"features":[],"parts":{},"rollback":null,"assembly":{"instances":[],"mates":[]}}""";
 
+    /// <summary>An empty Part Studio with the rules of the first format, for an editor that knows no other (<see cref="OldAddresses.FromOldEditor"/>).</summary>
+    public const string FirstFormatEmpty = """{"features":[],"parts":{},"rollback":null}""";
+
     /// <summary>The first content of a new tab of a kind (null: an empty Part Studio).</summary>
     public static string? ForKind(string? kind) => kind switch { "drawing" => DrawingEmpty, "assembly" => AssemblyEmpty, _ => null };
 

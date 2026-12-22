@@ -19,7 +19,7 @@ namespace MatShape.Services.Auth;
 /// their folders, memberships and sessions. What they changed in a model of somebody else stays there, also in its history, without their name (the audit columns are cleared).
 /// </para>
 /// </summary>
-public sealed class AccountDataService(AppDbContext db)
+public sealed class AccountDataService(AppDbContext db, MatPlatform.MatAccess? people = null)
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
     {
@@ -162,6 +162,7 @@ public sealed class AccountDataService(AppDbContext db)
     /// <summary>Erases the account for good (see the class). The caller checks the password and that it is not the last administrator.</summary>
     public async Task EraseAsync(long userId, CancellationToken ct = default)
     {
+        var subject = await db.Users.IgnoreQueryFilters().Where(u => u.Id == userId).Select(u => u.ExternalSubject).FirstOrDefaultAsync(ct);
         await using var tx = await db.Database.BeginTransactionAsync(ct);
 
         // what the person changed in other people's models stays, without their name
@@ -182,6 +183,12 @@ public sealed class AccountDataService(AppDbContext db)
         // the account: the database deletes its sessions, its folders and its memberships with it
         await db.Users.IgnoreQueryFilters().Where(u => u.Id == userId).ExecuteDeleteAsync(ct);
         await tx.CommitAsync(ct);
+
+        // what MatIdentity said about the person at the last sign-in is a file beside the database (after the commit, and also when the browser is gone by now)
+        if (subject is not null && people is not null)
+        {
+            await people.ForgetAsync(subject, CancellationToken.None);
+        }
     }
 
     /// <summary>Is the person the last active administrator (who must not go, or nobody can run the installation)?</summary>

@@ -163,23 +163,28 @@ public sealed class PrecompressedFiles(RequestDelegate next, IWebHostEnvironment
 }
 
 /// <summary>
-/// The addresses from the time models were called documents: a page (<c>/Documents/...</c>, bookmarks, the installed app) is sent to <c>/Models/...</c> for good; a request of
+/// The addresses from the time models were called documents: a page (<c>/Documents/...</c>, bookmarks, the installed app) is sent to <c>/Models/...</c> (not for good: a browser would keep that even when an older version runs again); a request of
 /// an editor that was still open (<c>/live/documents/...</c>) is answered by the new address directly, so its changes are not lost.
 /// </summary>
 public sealed class OldAddresses(RequestDelegate next)
 {
+    /// <summary>Whether the request came from an editor of that time (a page that stayed open over the update): a tab it adds follows the rules it knows.</summary>
+    public static bool FromOldEditor(HttpContext context) => context.Items.ContainsKey(typeof(OldAddresses));
+
     public Task InvokeAsync(HttpContext context)
     {
         var request = context.Request;
         if (request.Path.StartsWithSegments("/Documents", StringComparison.OrdinalIgnoreCase, out var rest))
         {
-            context.Response.Redirect("/Models" + rest + request.QueryString, permanent: true, preserveMethod: !HttpMethods.IsGet(request.Method));
+            var query = request.QueryString.ToString().Replace("documentId=", "modelId=", StringComparison.OrdinalIgnoreCase);
+            context.Response.Redirect("/Models" + rest + query, permanent: false, preserveMethod: !HttpMethods.IsGet(request.Method));
             return Task.CompletedTask;
         }
 
         if (request.Path.StartsWithSegments("/live/documents", StringComparison.OrdinalIgnoreCase, out var live))
         {
             request.Path = "/live/models" + live;
+            context.Items[typeof(OldAddresses)] = true;
         }
 
         return next(context);

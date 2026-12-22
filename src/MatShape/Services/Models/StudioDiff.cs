@@ -181,15 +181,23 @@ public static class StudioDiff
     {
         var result = new List<(string, JsonElement)>();
         var used = new HashSet<string>(StringComparer.Ordinal);
+        var repeats = new Dictionary<string, int>(StringComparer.Ordinal);
         void Add(string key, JsonElement value)
         {
-            // two entries with the same name are still two
-            while (!used.Add(key))
+            // two entries with the same name are still two; the count goes on where the last one ended, so thousands of them take no time
+            var unique = key;
+            if (!used.Add(unique))
             {
-                key += "'";
+                var n = repeats.GetValueOrDefault(key, 1);
+                do
+                {
+                    unique = $"{key}'{++n}";
+                }
+                while (!used.Add(unique));
+                repeats[key] = n;
             }
 
-            result.Add((key, value));
+            result.Add((unique, value));
         }
 
         switch (list)
@@ -259,9 +267,10 @@ public static class StudioDiff
     private static List<DiffValue> Values(JsonElement? before, JsonElement? after, params string[] except)
     {
         var result = new List<DiffValue>();
+        var (old, now) = (Properties(before), Properties(after));
         foreach (var name in Names(after).Concat(Names(before)).Distinct(StringComparer.Ordinal).Except(except, StringComparer.Ordinal))
         {
-            JsonElement? a = Get(before, name), b = Get(after, name);
+            JsonElement? a = ValueOf(old, name), b = ValueOf(now, name);
             if (name == "configuration")
             {
                 // of a drawing or an instance: none is the one the Part Studio shows, null is Default for good. The ids are those of another tab, so there is no name to tell.
@@ -289,6 +298,24 @@ public static class StudioDiff
 
         return result;
     }
+
+    /// <summary>The values of an object by name, read once: asking a JsonElement for each of its names walks through all of them every time. Of a name that is there twice the last one counts.</summary>
+    private static Dictionary<string, JsonElement> Properties(JsonElement? value)
+    {
+        var result = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
+        if (value is { ValueKind: JsonValueKind.Object } o)
+        {
+            foreach (var property in o.EnumerateObject())
+            {
+                result[property.Name] = property.Value;
+            }
+        }
+
+        return result;
+    }
+
+    private static JsonElement? ValueOf(Dictionary<string, JsonElement> properties, string name)
+        => properties.TryGetValue(name, out var value) && value.ValueKind != JsonValueKind.Null ? value : null;
 
     private static string? Raw(JsonElement? parent, string name) => parent is { ValueKind: JsonValueKind.Object } p && p.TryGetProperty(name, out var value) ? value.GetRawText() : null;
 

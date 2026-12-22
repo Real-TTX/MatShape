@@ -113,6 +113,9 @@ async function buildFor(event) {
   // a worker that is being started runs with the build of the page that starts it
   if (build && event.request.destination === 'worker' && event.resultingClientId) await note(event.resultingClientId, build.id);
   if (build) return { build, sure: true };
+  // an editor from the time models were called documents: an older version runs on the server again, and the files of the newest build known here are not its own
+  const page = event.clientId && await self.clients.get(event.clientId);
+  if (page && new URL(page.url).pathname.startsWith('/Documents')) return { build: null, sure: false };
   const newest = await state.match('/newest');
   return { build: await known(newest && await newest.text()), sure: false };
 }

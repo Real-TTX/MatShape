@@ -351,9 +351,11 @@ docker compose up -d
 Open **http://localhost:3939** and register – **the first account becomes the administrator**. After that, registration
 is closed: an administrator adds accounts (*Administration → Users*) or opens registration (*Administration → System*).
 An update is `docker compose pull && docker compose up -d`.
+A new version may change the database, and an older one cannot work with it any more: keep a copy before an update (`docker compose exec db pg_dump -U matshape -Fc matshape > matshape.dump`).
+To go back, restore that copy and start the older version by its number (`ghcr.io/real-ttx/matshape:<version>`).
 
 For the internet: change the database password and put a TLS proxy (Caddy, Traefik) in front that sets
-`X-Forwarded-Proto` / `X-Forwarded-Host`.
+`X-Forwarded-Proto` / `X-Forwarded-Host`. It must let requests of 13 MB through (nginx: `client_max_body_size 13m`; Caddy and Traefik need nothing).
 
 ### 2. From source
 

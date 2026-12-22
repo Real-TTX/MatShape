@@ -42,6 +42,7 @@ class World {
     this.broken = 0;                 // the status every question is answered with
     this.asked = [];
     this.clients = new Map();        // id -> messages
+    this.addresses = new Map();      // id -> where the page is, when it is not the editor of model 7
     this.start();
   }
 
@@ -52,7 +53,7 @@ class World {
     vm.runInNewContext(SOURCE, {
       self: {
         location: new URL(ORIGIN + '/sw.js'), addEventListener: (type, fn) => { world.on[type] = fn; }, skipWaiting: async () => {},
-        clients: { claim: async () => {}, matchAll: async () => [...world.clients].map(([id, messages]) => ({ id, postMessage: m => messages.push(m) })) },
+        clients: { claim: async () => {}, get: async id => world.clients.has(id) ? { id, type: 'window', url: ORIGIN + (world.addresses.get(id) || '/Models/Studio/7') } : undefined, matchAll: async () => [...world.clients].map(([id, messages]) => ({ id, postMessage: m => messages.push(m) })) },
       },
       caches: this.caches, fetch: request => this.fetch(request), crypto: globalThis.crypto, console: { warn() {} },
       Response, Request: class extends Request { constructor(url, init) { super(new URL(url, ORIGIN), { ...init, cache: 'default' }); } }, Headers, URL, TextEncoder, btoa, Date, setTimeout,
@@ -256,6 +257,16 @@ test('a page that came before the service worker, and the server was updated sin
   w.online = false;
   await w.open('b');
   assert.equal((await w.ask('/js/cad/util.js', { client: 'b' })).text, 'util 2');
+});
+
+test('an older version runs again: its editor gets its own files, not those of the build that was here', async () => {
+  const w = new World();
+  await w.open('a');
+  w.files = { ...w.files, '/js/cad/app.js': 'app 0', '/js/cad/util.js': 'util 0' };
+  w.clients.set('old', []);
+  w.addresses.set('old', '/Documents/Studio/7');
+  assert.equal((await w.ask('/js/cad/app.js?v=' + sha('app 0'), { client: 'old' })).text, 'app 0');
+  assert.equal((await w.ask('/js/cad/util.js', { client: 'old' })).text, 'util 0');
 });
 
 test('signing out clears pages and models, not the files of the app', async () => {

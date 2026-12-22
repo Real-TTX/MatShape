@@ -69,6 +69,49 @@ public sealed partial class EditorApiTests(MatShapeFactory site) : IClassFixture
     }
 
     [DbFact]
+    public async Task The_addresses_of_the_documents_lead_to_the_models()
+    {
+        var (browser, token, model, studio) = await OpenAsync("Old addresses");
+        foreach (var (old, now) in new[]
+        {
+            ("/Documents", "/Models"), ($"/Documents/Studio/{model}?a=1", $"/Models/Studio/{model}?a=1"), ($"/Documents/Version?documentId={model}&id=9", $"/Models/Version?modelId={model}&id=9"),
+        })
+        {
+            var answer = await browser.GetAsync(old);
+            Assert.Equal((HttpStatusCode.Redirect, now), (answer.StatusCode, answer.Headers.Location?.ToString())); // not for good: a browser would keep that
+        }
+
+        // a page that stayed open over the update: it saves, and a Part Studio it adds follows the rules it knows
+        Assert.Equal(1, (await JsonAsync(await browser.JsonAsync(HttpMethod.Put, $"/live/studios/{studio}", token, $"{{\"revision\":0,\"content\":{Width("1")}}}"))).GetProperty("revision").GetInt64());
+        async Task<JsonElement> AddedAsync(string address)
+        {
+            var id = (await JsonAsync(await browser.JsonAsync(HttpMethod.Post, address, token, """{"name":"New"}"""))).GetProperty("id").GetInt64();
+            return (await JsonAsync(await browser.GetAsync($"/live/models/{model}"))).GetProperty("studios").EnumerateArray().Single(s => s.GetProperty("id").GetInt64() == id).GetProperty("content");
+        }
+
+        Assert.False((await AddedAsync($"/live/documents/{model}/studios")).TryGetProperty("format", out _));
+        Assert.Equal(2, (await AddedAsync($"/live/models/{model}/studios")).GetProperty("format").GetInt32());
+    }
+
+    [DbFact]
+    public async Task Erasing_an_account_forgets_what_MatIdentity_said_about_the_person()
+    {
+        using var scope = site.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var people = scope.ServiceProvider.GetRequiredService<global::MatPlatform.MatAccess>();
+        var (user, error) = await scope.ServiceProvider.GetRequiredService<MatShape.Services.AccountService>().RegisterAsync("gone@example.com", "Gone", "Start12345");
+        Assert.True(user is not null, error?.Message);
+        user!.ExternalSubject = "sub-gone";
+        await db.SaveChangesAsync();
+        await people.RememberAsync(new global::MatPlatform.MatIdentityPerson("sub-gone", null, null, null, "user", null, new System.Security.Claims.ClaimsPrincipal()));
+        await people.RememberAsync(new global::MatPlatform.MatIdentityPerson("sub-stays", null, null, null, "user", null, new System.Security.Claims.ClaimsPrincipal()));
+        Assert.NotNull(await people.GetAsync("sub-gone"));
+        await scope.ServiceProvider.GetRequiredService<MatShape.Services.Auth.AccountDataService>().EraseAsync(user.Id);
+        Assert.Null(await people.GetAsync("sub-gone"));
+        Assert.NotNull(await people.GetAsync("sub-stays"));
+    }
+
+    [DbFact]
     public async Task The_question_for_the_revision_names_the_tabs_there_are()
     {
         var (browser, token, model, studio) = await OpenAsync("Tabs");

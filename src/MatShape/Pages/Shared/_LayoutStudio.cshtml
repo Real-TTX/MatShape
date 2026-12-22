@@ -1,5 +1,35 @@
 @inject Assets Toolkit
 @inject CurrentUser Me
+@inject IWebHostEnvironment Host
+@inject Microsoft.AspNetCore.Mvc.ViewFeatures.IFileVersionProvider Versions
+@functions {
+    /// Every file the editor loads by itself (its modules, the kernel, the 3D libraries) with the hash of its content. They import each other without a version in the address, so this list
+    /// is how the service worker gives a page only the files of one build, and keeps them all for working offline (wwwroot/sw.js). The provider keeps the hashes until a file changes.
+    string Build()
+    {
+        var files = new SortedDictionary<string, string>(StringComparer.Ordinal);
+        void Add(string folder)
+        {
+            foreach (var file in Host.WebRootFileProvider.GetDirectoryContents(folder))
+            {
+                var path = $"{folder}/{file.Name}";
+                if (file.IsDirectory)
+                {
+                    Add(path);
+                }
+                else if (path.EndsWith(".js", StringComparison.Ordinal) || path.EndsWith(".wasm", StringComparison.Ordinal))
+                {
+                    var versioned = Versions.AddFileVersionToPath(Context.Request.PathBase, path);
+                    files[path] = versioned[(versioned.IndexOf("?v=", StringComparison.Ordinal) + 3)..];
+                }
+            }
+        }
+
+        Add("/js/cad");
+        Add("/lib");
+        return System.Text.Json.JsonSerializer.Serialize(files);
+    }
+}
 @{
     // The page of the editor: no menu, the 3D view fills the window (like the editors of the CAD tools). The same layout serves the signed-in person and the guest of a link.
     var user = Me.Snapshot;
@@ -46,7 +76,8 @@
         <div data-toast="@flash" data-tone="success" hidden></div>
     }
 
-    @ClientTexts.Script()
+    <script type="application/json" id="ms-build">@Html.Raw(Build())</script>
+    @ClientTexts.Script(editor: true)
     <script src="~/matui/matui.js" asp-append-version="true"></script>
     <script src="~/js/offline.js" asp-append-version="true"></script>
     <script type="module" src="~/js/cad/app.js" asp-append-version="true"></script>

@@ -6,7 +6,7 @@
    the fetched mesh without a new generation; "Apply" adds it to the open Part Studio as one step (a feature "import" and its part). */
 
 import { meshFeature, readMesh, toSolid } from './meshgen.js';
-import { el, fmt, icon, request, t, toast, uid } from './util.js';
+import { cut, el, fmt, icon, request, t, toast, uid } from './util.js';
 
 const MAX_PICTURES = 4;
 const MAX_SIDE = 1600;
@@ -174,7 +174,7 @@ export class MeshDialog {
         toast(t(e.message), 'warning');
       }
     }
-    if (!this.$('[data-mesh-name]').value && this.pictures[0]) this.$('[data-mesh-name]').value = this.pictures[0].name.replace(/\.[^.]+$/, '').slice(0, 80);
+    if (!this.$('[data-mesh-name]').value && this.pictures[0]) this.$('[data-mesh-name]').value = cut(this.pictures[0].name.replace(/\.[^.]+$/, ''), 80);
     this.renderPictures();
     this.update();
   }
@@ -303,25 +303,33 @@ export class MeshDialog {
   async fetch(thumbnail) {
     this.show('busy');
     this.progress(92, t('Studio.Mesh.Fetching'));
+    const job = this.job;
     const get = async what => {
-      const response = await fetch(`/live/ai/mesh/${this.job.run}/${what}`, { credentials: 'same-origin', cache: 'no-store' });
+      const response = await fetch(`/live/ai/mesh/${job.run}/${what}`, { credentials: 'same-origin', cache: 'no-store' }).catch(() => ({ ok: false, status: 0 }));
       if (!response.ok) throw Object.assign(new Error('HTTP ' + response.status), { status: response.status });
       return { bytes: new Uint8Array(await response.arrayBuffer()), format: response.headers.get('X-Mesh-Format') || (what === 'stl' ? 'stl' : 'glb') };
     };
+    let mesh;
     try {
       let file = await get('model');
       try {
-        this.mesh = readMesh(file.bytes, file.format);
+        mesh = readMesh(file.bytes, file.format);
       } catch (e) {
         if (file.format !== 'glb') throw e;
         file = await get('stl');
-        this.mesh = readMesh(file.bytes, 'stl');
+        mesh = readMesh(file.bytes, 'stl');
       }
     } catch (e) {
+      // stopped meanwhile
+      if (this.job !== job) return;
+      // offline, signed out or the server restarting: the result (it cost credits) is not given up, it is asked for again
+      if (e.status !== undefined && e.status !== 404) { this.timer = setTimeout(() => this.poll(), POLL_MS * 2); return; }
       console.warn('MatShape: the generated mesh could not be read', e);
       this.fail(t(e.status === 404 ? 'Studio.Mesh.Gone' : 'Studio.Mesh.Unreadable'));
       return;
     }
+    if (this.job !== job) return;
+    this.mesh = mesh;
     const thumb = this.$('[data-mesh-thumb]');
     if (thumbnail) {
       thumb.onload = () => { thumb.hidden = false; this.$('[data-mesh-wait]').hidden = true; };
@@ -335,7 +343,7 @@ export class MeshDialog {
 
   /** The solid of the fetched mesh with the height, turn and rebuild of the dialog (again when one of them changes). */
   async solidify() {
-    const kernel = this.host.kernel();
+    const kernel = await this.host.kernel();
     if (!kernel || !this.mesh) return false;
     const wasReady = this.state() === 'ready';
     this.show('busy');

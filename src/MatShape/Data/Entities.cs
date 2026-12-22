@@ -222,8 +222,70 @@ public sealed class ModelVersion : Entity
 
     public string? Description { get; set; }
 
-    /// <summary>JSON: an array of the Part Studios at the time, each <c>{ "name": ..., "content": {...} }</c>.</summary>
+    /// <summary>
+    /// JSON: an array of the tabs at the time, each <c>{ "id": ..., "name": ..., "content": {...} }</c>. The id is the one of the tab (<see cref="PartStudio"/>): drawings and assemblies name the
+    /// Part Studios by it, and a restore puts each content back where it was. Versions made before ids were kept have none; they are matched by name (<c>VersionService</c>).
+    /// </summary>
     public string Content { get; set; } = "[]";
+
+    /// <summary>How many tabs are in it, counted when it was made: the list of versions never reads <see cref="Content"/>.</summary>
+    public int StudioCount { get; set; }
+
+    /// <summary>How many features all its tabs have together.</summary>
+    public int FeatureCount { get; set; }
+}
+
+public enum StudioChangeKind
+{
+    /// <summary>The state a tab had when its history began.</summary>
+    Start = 0,
+
+    /// <summary>Somebody worked on it: every save of one person within a few minutes.</summary>
+    Edit = 1,
+
+    /// <summary>A version or an earlier state was brought back.</summary>
+    Restore = 2,
+
+    /// <summary>The tab was deleted; the content is the last one it had.</summary>
+    Delete = 3,
+}
+
+/// <summary>
+/// One step in the history of a tab: the content after it, who made it and when, and in short what it was. Written with every save (<c>HistoryService</c>), thinned out after a month, deleted
+/// with the tab and the model. Named versions keep a state for good; this is what everything in between can be brought back from.
+/// </summary>
+public sealed class StudioChange : Entity
+{
+    public long ModelId { get; set; }
+
+    public Model? Model { get; set; }
+
+    public long StudioId { get; set; }
+
+    public PartStudio? Studio { get; set; }
+
+    /// <summary>The revision of the tab this content was saved as.</summary>
+    public long Revision { get; set; }
+
+    public StudioChangeKind Kind { get; set; } = StudioChangeKind.Edit;
+
+    /// <summary>Who made it; null when their account is gone.</summary>
+    public long? UserId { get; set; }
+
+    /// <summary>When the step began (its first save).</summary>
+    public DateTime StartDate { get; set; }
+
+    /// <summary>When this content was saved: the last save that was joined into the step.</summary>
+    public DateTime SavedDate { get; set; }
+
+    /// <summary>What changed, without words (JSON of <c>ChangeSummary</c>), so it reads in both languages.</summary>
+    public string Summary { get; set; } = "{}";
+
+    /// <summary>The whole content, compressed (Brotli).</summary>
+    public byte[] Content { get; set; } = [];
+
+    /// <summary>The bytes of <see cref="Content"/>, to keep the history of a tab within its budget without reading it.</summary>
+    public int Size { get; set; }
 }
 
 /// <summary>The few settings of the whole installation (one row, Id 1).</summary>

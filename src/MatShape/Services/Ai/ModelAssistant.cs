@@ -165,10 +165,7 @@ public static class ModelAssistant
             prompt = Text.T("Ai.Attach.DefaultPrompt");
         }
 
-        if (prompt.Length > MaxPromptLength)
-        {
-            prompt = prompt[..MaxPromptLength];
-        }
+        prompt = Text.Cut(prompt, MaxPromptLength);
 
         var current = request.Content.ValueKind == JsonValueKind.Object ? request.Content.GetRawText() : StudioContent.Empty;
         if (StudioContent.Validate(current) is not null)
@@ -184,7 +181,7 @@ public static class ModelAssistant
             AiMessage.User(Situation(access.Model, studio.Name, current, prompt, request.Errors, request.Overlaps, request.Detail) + SvgText(svgs)),
         };
         messages[^1].Attachments = files;
-        var outcome = await AiService.RunAsync(db, services, new AiService.Call(AiAction.Model, messages, "features", studio.ModelId, studio.Id, userId, address, prompt), ct);
+        var outcome = await AiService.RunAsync(db, services, new AiService.Call(AiAction.Model, messages, "features", studio.ModelId, studio.Id, userId, address, prompt, Log: LogOf(current, svgs)), ct);
         if (!outcome.Ok)
         {
             var url = !isAdmin ? null : outcome.Code switch
@@ -201,14 +198,21 @@ public static class ModelAssistant
         if (problem is not null)
         {
             outcome.Run.Status = AiRunStatus.Error;
-            outcome.Run.Error = problem;
+            outcome.Run.Error = Text.Kept(problem, 2000);
             await db.SaveChangesAsync(CancellationToken.None);
             return (null, new AssistFailure(Text.T("Ai.Assist.Invalid", problem), AiService.Codes.Failed, null));
         }
 
         var message = answer.TryGetProperty("message", out var m) && m.ValueKind == JsonValueKind.String ? m.GetString()! : string.Empty;
-        return (new AssistResult(message.Length > 4000 ? message[..4000] : message, merged!, changed, outcome.Run.Id, outcome.Run.TotalTokens, removed), null);
+        return (new AssistResult(Text.Cut(message, 4000), merged!, changed, outcome.Run.Id, outcome.Run.TotalTokens, removed), null);
     }
+
+    /// <summary>What the log of the runs keeps of a message: the Part Studio and the attached drawings only by their size. The model belongs to the person, not to the administrators.</summary>
+    internal static Func<string, string> LogOf(string content, IReadOnlyList<(string Name, string Text)> svgs) => message =>
+    {
+        message = message.Replace(content, $"[{StudioContent.SizeOf(content)} bytes, {StudioContent.CountFeatures(content)} features]", StringComparison.Ordinal);
+        return svgs.Aggregate(message, (text, svg) => text.Replace(svg.Text, $"[{svg.Text.Length} characters]", StringComparison.Ordinal));
+    };
 
     /// <summary>
     /// Merges the answer into the content: <c>append</c> adds the features at the end (before the rollback bar when it is moved), <c>patch</c> replaces features with the same id and adds the others,
@@ -217,6 +221,11 @@ public static class ModelAssistant
     /// </summary>
     public static (string? Content, IReadOnlyList<string> Changed, IReadOnlyList<string> Removed, string? Problem) Merge(string current, JsonElement answer)
     {
+        if (StudioContent.CheckCharacters(answer.GetRawText()) is { } wrongCharacter)
+        {
+            return (null, [], [], wrongCharacter);
+        }
+
         var toRemove = answer.TryGetProperty("remove", out var rm) && rm.ValueKind == JsonValueKind.Array
             ? rm.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.String).Select(x => x.GetString()!).Distinct().ToList()
             : [];
@@ -306,16 +315,27 @@ public static class ModelAssistant
             var target = root["parts"] as JsonObject ?? [];
             foreach (var p in parts.EnumerateObject())
             {
-                if (p.Value.ValueKind == JsonValueKind.Object)
+                if (p.Value.ValueKind != JsonValueKind.Object)
                 {
-                    target[p.Name] = JsonNode.Parse(p.Value.GetRawText());
+                    continue;
+                }
+
+                // only what the answer names: the material, the colours of the faces and the number of the part stay
+                if (target[p.Name] is not JsonObject own)
+                {
+                    target[p.Name] = own = [];
+                }
+
+                foreach (var value in p.Value.EnumerateObject())
+                {
+                    own[value.Name] = JsonNode.Parse(value.Value.GetRawText());
                 }
             }
 
             root["parts"] = target;
         }
 
-        var json = root.ToJsonString();
+        var json = root.ToJsonString(StudioLinks.Relaxed);
         return StudioContent.Validate(json) is { } problem ? (null, [], [], problem) : (json, changed, removed, null);
     }
 
@@ -391,7 +411,10 @@ public static class ModelAssistant
         - top:   the XY plane, normal +Z; u = X, v = Y
         - front: the XZ plane, normal -Y; u = X, v = Z
         - right: the YZ plane, normal +X; u = Y, v = Z
-        A plane reference is {"kind":"std","name":"top|front|right"} or {"kind":"plane","id":"<id of a plane feature>"}.
+        A plane reference is {"kind":"std","name":"top|front|right"} or {"kind":"plane","id":"<id of a plane feature>"}. In what the person made you also find {"kind":"face", ...} (the face
+        of a part): keep it as it is, do not write one yourself.
+        An axis or direction is "x", "y" or "z" (of the world, through the origin), {"sketch":"<id>","entity":"<id of a line>"} (a line of a sketch), an edge ref, or a face ref (a round face:
+        its axis, a flat one: its normal).
 
         ## Values
         Every number field is a STRING expression: "25", "2.5 cm", "1 in", "30 deg", "#width / 2", "sqrt(#a^2 + #b^2)". A plain number means the unit of the model (angles: degrees).
@@ -411,38 +434,73 @@ public static class ModelAssistant
             Optional "cons": constraints and dimensions the sketch solver holds: {"id","type":"...","refs":[...]} (dimensions add "value": an expression like "40" or "#width / 2", angles in degrees).
             A ref is a point {"e":"<entity id>","k":"a|b|c|s|e|p"} (a/b ends of a line, c centre, s/e start/end of an arc, p a point; {"e":"origin","k":"p"} = the origin) or a curve {"e":"<entity id>"}.
             Types: coincident (2 points), onCurve (point, curve), horizontal / vertical (a line, or 2 points), parallel / perpendicular (2 lines), tangent (line+circle/arc or 2 round),
-            equal (2 lines or 2 round), concentric (2 round), midpoint (point, line), fix (one point or entity); dimensions: distance (2 points, or point + line, or 2 parallel lines),
-            length (line), radius (arc, polygon), diameter (circle), angle (2 lines). Join the ends of chained lines with coincident so they stay closed when values change.
-        - plane:     {"base": <plane ref>, "offset": "20", "flip": false}   a plane parallel to base, moved along its normal.
-        - extrude:   {"sketch": "<sketch id>", "profiles": null, "depth": "10", "end": "blind|symmetric|through", "flip": false, "op": "new|add|remove|intersect", "scope": null}
+            equal (2 lines or 2 round), concentric (2 round), midpoint (point, line), symmetric (2 points or 2 curves of one kind, then the line), fix (one point or entity);
+            dimensions: distance (2 points, or point + line, or 2 parallel lines), hdistance / vdistance (2 points, along u / v), length (line), width / height (a rect),
+            radius (arc, polygon), diameter (circle), angle (2 lines). Join the ends of chained lines with coincident so they stay closed when values change.
+            Entities with "from" or "use" are projected from a part: leave them and what they hold alone.
+        - plane:     {"kind": "offset", "base": <plane ref>, "offset": "20", "flip": false}   a plane parallel to base, moved along its normal. Other kinds (each with "flip"):
+                     "mid" + base2 (half way between two planes), "angle" + axis, angle (base turned about an axis), "points" + points [3 corners: {"part":"<id>","vertex":true,"at":[x,y,z]}], "parallel" + point (a corner),
+                     "tangent" + face (a round face), angle (touches it on the side base looks to), "normal" + curve (an edge ref), at "0" .. "1" (across a curve).
+        - extrude:   {"sketch": "<sketch id>", "profiles": null, "depth": "10", "end": "blind|symmetric|through|next|face", "flip": false, "op": "new|add|remove|intersect", "scope": null}
                      Along the normal of the sketch plane (flip = the other way). op: new makes parts; add joins the parts it touches; remove cuts (use "through" for through-holes);
                      intersect keeps the common volume. "scope": null = all parts, or a list of part ids. "profiles": null = all closed profiles.
+                     end: "next" = up to the next part, "face" = up to "endFace" (a face ref or a plane ref). Optional: "second": true with "end2", "depth2", "endFace2" (the other
+                     direction too, with its own end); "draft": true with "draftAngle", "draftFlip" (sloped walls); "thin": true with "thickness", "thinSide": "mid|out|in|two",
+                     "thickness2" (a wall along the lines of the sketch, open or closed, instead of the filled profile); "offset" (starts that far from the sketch plane), "offsetFlip".
         - revolve:   {"sketch": "<id>", "profiles": null, "axis": "x|y|<id of a line entity>", "angle": "360", "symmetric": false, "flip": false, "op": "new|add|remove|intersect", "scope": null}
-                     The profile must lie on one side of the axis. "x"/"y" are the u/v axes of the sketch through its origin.
+                     The profile must lie on one side of the axis. "x"/"y" are the u/v axes of the sketch through its origin. "second": true with "angle2" turns the other way too.
         - boolean:   {"op": "union|subtract|intersect", "targets": [part ids], "tools": [part ids], "keep": false}
-        - transform: {"parts": [part ids], "dx": "0", "dy": "0", "dz": "0", "axis": "x|y|z", "angle": "0", "copy": false}  (rotation about a world axis through the origin, then the move)
+        - transform: {"parts": [part ids], "dx": "0", "dy": "0", "dz": "0", "axis": <axis>, "angle": "0", "copy": false}  (rotation about the axis, then the move)
         - mirror:    {"parts": [part ids], "plane": <plane ref>, "merge": true}
-        - lpattern:  {"parts": [part ids], "dir": "x|y|z", "flip": false, "distance": "20", "count": "3", "merge": false}   count includes the original
-        - cpattern:  {"parts": [part ids], "axis": "x|y|z", "count": "6", "angle": "360", "merge": false}   about a world axis through the origin
+        - lpattern:  {"parts": [part ids], "dir": <direction>, "flip": false, "distance": "20", "count": "3", "merge": false}   count includes the original
+        - cpattern:  {"parts": [part ids], "axis": <axis>, "count": "6", "angle": "360", "merge": false}   about the axis
+        - fpattern:  {"features": [feature ids], "kind": "linear|circular", "dir": <direction>, "flip": false, "distance": "20", "count": "3", "second": false, "dir2": <direction>,
+                     "flip2": false, "distance2": "20", "count2": "2", "axis": <axis>, "angle": "360"}   repeats what earlier features added or cut (a hole, a pocket, a boss, a rib) in a
+                     row or grid ("second": true) or about an axis; count includes the original. The best way to repeat holes and pockets of one part.
+        - fmirror:   {"features": [feature ids], "plane": <plane ref>}   the same, mirrored at a plane
+                     (both only take features that added or cut material themselves, not sketches, fillets, chamfers, shells or drafts)
+        - curvepattern: {"parts": [part ids], "curves": [curve refs], "count": "5", "spacing": "equal|each", "distance": "10", "keep": false}   copies along a path; count includes the original,
+                     "each" = that distance from one to the next instead of evenly over the path, keep = they do not turn with it. A curve ref is an edge ref, {"sketch": "<id>"} (all of a sketch),
+                     {"sketch": "<id>", "entity": "<entity id>"} or {"kind": "curve", "id": "<helix or curve feature>"}. fpattern does the same with features: "kind": "curve" and "curves".
+                     lpattern and fpattern also take "spacing": "total" (the distance is the whole length), cpattern "spacing": "each" (the angle is the one between two copies).
         - split:     {"parts": [part ids], "plane": <plane ref>, "keep": "both|front|back"}
         - deletepart:{"parts": [part ids]}
-        - fillet:    {"edges": [edge refs], "radius": "2"}   rounds edges: outer edges are cut round, inner edges filled round
-        - chamfer:   {"edges": [edge refs], "mode": "equal|two", "distance": "1", "distance2": "2", "flip": false}   bevels edges (two: distance on one face, distance2 on the other)
+        - moveface:  {"faces": [face refs], "distance": "2", "flip": false}   moves faces along their normal (flip = into the part), the neighbours follow
+        - deleteface:{"faces": [face refs]}   removes faces and closes the part again (takes away a fillet, a hole, a boss of an imported part)
+        - replaceface: {"faces": [face refs], "target": <plane or face ref>, "offset": "0"}   makes flat faces end at another plane or face; the neighbours follow
+        - thicken:   {"faces": [face refs], "thickness": "2", "thickness2": "0", "flip": false, "op": "new|add|remove|intersect", "scope": null}   a body as thick as that on faces of a part
+                     (thickness2: to the other side as well)
+        - axis:      {"kind": "line|points|planes|normal", "ref": <edge ref, round face ref, circle or "x|y|z">, "points": [<point>, <point>], "base": <plane ref>, "base2": <plane ref>, "point": <point>, "flip": false}
+                     an axis for patterns, revolves and transforms: along an edge or through a round face (ref), through two points, where two planes meet (base, base2), upright on base through point.
+                     Wherever an <axis> or a <direction> is wanted, {"kind": "axis", "id": "<id of the axis feature>"} is one.
+        - point:     {"kind": "point|centre|between|curve|cross", "point": <point>, "dx": "0", "dy": "0", "dz": "0"}   a point to build on: a corner, moved by dx, dy, dz
+        - helix:     {"kind": "axis|circle|face", "axis": <axis>, "radius": "10", "full": false, "by": "pitchturns", "pitch": "2", "turns": "5", "left": false, "taper": "0", "start": "0"}
+                     a coil as a curve: the path of a sweep that makes a spring ("curves": [{"kind": "curve", "id": "<helix id>"}] in the sweep, its profile sketch at the start of the coil)
+        - fillet:    {"edges": [edge refs], "radius": "2"}   rounds edges: outer edges are cut round, inner edges filled round. "variable": true with "radius2": from radius at one end to
+                     radius2 at the other ("flip" swaps them)
+        - chamfer:   {"edges": [edge refs], "mode": "equal|two|angle", "distance": "1", "distance2": "2", "angle": "45", "flip": false}   bevels edges (two: distance on one face, distance2
+                     on the other; angle: distance and the angle to that face)
                      An edge ref names the two faces that meet there: {"part": "<part id>", "faces": ["<face>", "<face>"]}; {"part": "<id>", "face": "<face>"} = every edge of
                      that face; {"part": "<id>"} = every edge of the part. Faces are named after the feature that made them: "<extrude id>:start" (on the sketch plane),
                      "<extrude id>:end" (the far end), "<extrude id>:<entity id>" (the side made by that sketch entity; the sides of a rect are "<rect id>.0" .. ".3":
                      y = a.y, x = b.x, y = b.y, x = a.x), "<revolve id>:<entity id>". Example, the top edges of the plate ai_plate: {"part": "ai_plate", "face": "ai_plate:end"}.
         - hole:      {"sketch": "<id>", "kind": "simple|cbore|csink", "diameter": "6", "end": "through|blind", "depth": "10", "cbDiameter": "11", "cbDepth": "6", "csDiameter": "12",
                      "csAngle": "90", "tipAngle": "118", "flip": false, "thread": false, "pitch": "1", "scope": null}   a hole at every point and circle centre of the sketch,
-                     into the material against the normal of the sketch plane (put the sketch on the face plane). thread: an internal thread cut into the wall.
-        - shell:     {"faces": [{"part": "<id>", "face": "<face>"}], "thickness": "2"}   hollows the part, the faces given are opened ({"part": "<id>"} alone: closed hollow)
+                     into the material against the normal of the sketch plane (put the sketch on the face plane). thread: an internal thread cut into the wall ("left": true a left-hand one,
+                     "cosmetic": true only shown and named, not cut).
+        - shell:     {"faces": [{"part": "<id>", "face": "<face>"}], "thickness": "2"}   hollows the part, the faces given are opened ({"part": "<id>"} alone: closed hollow); "outward": true puts the wall outside
         - rib:       {"sketch": "<id>", "thickness": "3", "flip": false, "scope": null}   a line in a sketch through the parts: fills between it and the parts, as thick as given
         - sweep:     {"sketch": "<profile sketch>", "profiles": null, "path": "<sketch with the path>", "op": "new|add|remove|intersect", "scope": null}   the profile
-                     (drawn at the start of the path) moved along the chain of lines/arcs/splines of the path sketch
-        - loft:      {"sketches": ["<id>", "<id>", ...], "op": "new|add|remove|intersect", "scope": null}   a smooth body through the biggest profile of each sketch, in order
+                     (drawn at the start of the path) moved along the chain of lines/arcs/splines of the path sketch; "keep": true keeps the profile parallel to itself instead of turning it with the path.
+                     "curves": [curve refs] instead of "path": along edges, curves of sketches or a helix; "twist": "90" turns the profile on the way
+        - loft:      {"sketches": ["<id>", "<id>", ...], "op": "new|add|remove|intersect", "scope": null}   a body through the biggest profile of each sketch, in order ("smooth": true with 3 or more: one flowing
+                     surface through all of them instead of straight pieces; "closed": true: the last one leads back to the first)
         - draft:     {"faces": [face refs], "neutral": <plane ref>, "angle": "3", "flip": false}   tilts faces about where they meet the neutral plane
+        - curve:     {"kind": "points|path|projected", "points": [<point>, <point>, ...], "closed": false, "curves": [curve refs], "sketch": "<id>", "faces": [face refs]}   a curve in space for
+                     sweeps and curve patterns: smooth through points, edges and curves joined into one, or a sketch projected onto faces
+        - derived:   parts of another Part Studio of the model, which follow it; they can be used like others. Never write one.
         - import:    a CAD file the person imported (its bodies are not shown to you); its parts can be used like others. Never write one.
-        - thread:    {"faces": [face refs of round faces], "pitch": "1.5", "depth": "", "length": "", "left": false, "flip": false}   a 60° thread cut into a shaft or hole
+        - thread:    {"faces": [face refs of round faces], "pitch": "1.5", "depth": "", "length": "", "left": false, "flip": false, "cosmetic": false}   a 60° thread cut into a shaft or hole
         - figure:    {"scale": "1", "detail": "rough|normal|fine", "flat": true, "parts": [ {"name": "Fur", "color": "#8b5a2b", "smooth": 3, "blocks": [ ... ]}, ... ]}
                      A FREE, ORGANIC form of building blocks that melt into each other: mascots, animals, characters, figurines, toys, food, plants, soft objects, sculptures.
                      Each entry of "parts" is ONE part in its own colour; its blocks are joined smoothly ("smooth" = how far they blend, mm; 0 = sharp). Blocks (NUMBERS in mm, Z up):
@@ -487,14 +545,15 @@ public static class ModelAssistant
 
         ## Quality and detail
         - Work like a designer: plan the part first (main body, attached features, cuts, holes, then fillets and chamfers LAST – they refer to the faces of the features
-          before them). Use the whole feature set: revolve for round parts, shell for hollow housings, hole for screw holes, rib, draft, sweep, loft, thread, fillet, chamfer.
+          before them). Use the whole feature set: revolve for round parts, shell for hollow housings, hole for screw holes, rib, draft, sweep, loft, thread, fillet, chamfer, and
+          fpattern / fmirror for what repeats.
         - Realistic, consistent sizes and proportions; take every number the person gives exactly. Standard sizes (mm): clearance holes M3 3.4, M4 4.5, M5 5.5, M6 6.6,
           M8 9; counterbores M3 6.5 × 3.3, M4 8 × 4.4, M5 10 × 5.4, M6 11 × 6.4; tap drill M3 2.5, M4 3.3, M5 4.2, M6 5; walls of printed parts ≥ 1.6, of moulded ones 2–3.
         - Fillets: outer edges of handled parts 1–3, inner corners 0.5–1; chamfers on holes 0.5. Never a fillet larger than the thinnest wall next to it.
         - Name every feature clearly (in the language of the person) and give the parts names and fitting colours.
 
         ## Good practice
-        - Holes and pockets: a sketch on the face plane (or a std plane) and extrude with op "remove" (end "through" for through-holes). Patterns of holes: sketch all circles in ONE sketch, or pattern a tool part and subtract it with boolean.
+        - Holes and pockets: a sketch on the face plane (or a std plane) and extrude with op "remove" (end "through" for through-holes). Patterns of holes: sketch all circles in ONE sketch, or make one hole and repeat it with fpattern.
         - Round parts (shafts, knobs, bottles): a closed half-profile on the front plane right of the v-axis and revolve about "y".
         - Put a body on a face: a plane feature with the right offset, a sketch on it, extrude with op "add".
         - Keep the history short and readable, with clear names (in the language of the person). Do not repeat features that already exist; change them with mode "patch".

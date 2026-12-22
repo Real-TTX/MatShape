@@ -47,7 +47,7 @@ public static class Languages
             Path = "/",
         });
 
-    /// <summary>Runs <paramref name="action"/> in another language (the answer of the webhook is in the language of the owner of the token).</summary>
+    /// <summary>Runs <paramref name="action"/> in another language (a mail is in the language of the person who gets it).</summary>
     public static T In<T>(string code, Func<T> action)
     {
         var before = CultureInfo.CurrentUICulture;

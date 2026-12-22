@@ -1,3 +1,5 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using MatShape.Data;
 using MatShape.Services;
@@ -94,6 +96,14 @@ public static class Database
     }
 }
 
+/// <summary>The texts in the JSON a script sends (names, the question to the AI): the character 0 falls out, the database cannot keep it. (Contents are checked by StudioContent.)</summary>
+public sealed class SentTextConverter : JsonConverter<string>
+{
+    public override string? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) => reader.GetString()?.Replace("\0", string.Empty);
+
+    public override void Write(Utf8JsonWriter writer, string value, JsonSerializerOptions options) => writer.WriteStringValue(value);
+}
+
 /// <summary>Headers every response carries: no inline script or style (the toolkit needs none), nothing from another site, no guessing of types. The geometry kernel is WebAssembly ('wasm-unsafe-eval' allows compiling it, not eval of script).</summary>
 public sealed class SecurityHeaders(RequestDelegate next)
 {
@@ -102,21 +112,52 @@ public sealed class SecurityHeaders(RequestDelegate next)
         "frame-src 'none'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
 
     /// <summary>
-    /// Only for the files of the STEP / IGES / BREP reader (/lib/occt, OpenCascade as WebAssembly): it runs in a Web Worker and its embind code builds
-    /// functions at run time, so this worker may evaluate script. A worker takes the policy of its own script, so every page keeps the strict policy above.
+    /// Only for the scripts of the two Web Workers that run OpenCascade as WebAssembly (the kernel of the editor, <see cref="KernelWorker"/>, and the IGES reader in /lib/occt):
+    /// its embind code builds functions at run time, so these workers may evaluate script. A worker takes the policy of its own script, so every page keeps the strict policy above.
     /// </summary>
     private const string OcctWorkerPolicy =
         "default-src 'self'; script-src 'self' 'unsafe-eval' 'wasm-unsafe-eval'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'";
 
+    /// <summary>The worker of the geometry kernel (wwwroot/js/cad/kernel/worker.js).</summary>
+    public const string KernelWorker = "/js/cad/kernel/worker.js";
+
     public Task InvokeAsync(HttpContext context)
     {
         var headers = context.Response.Headers;
+        var path = context.Request.Path;
 
-        headers["Content-Security-Policy"] = context.Request.Path.StartsWithSegments("/lib/occt", StringComparison.Ordinal) ? OcctWorkerPolicy : Policy;
+        headers["Content-Security-Policy"] = path.StartsWithSegments("/lib/occt", StringComparison.Ordinal) || path.Equals(KernelWorker, StringComparison.Ordinal) ? OcctWorkerPolicy : Policy;
         headers["X-Content-Type-Options"] = "nosniff";
         headers["X-Frame-Options"] = "DENY";
         headers["Referrer-Policy"] = "same-origin";
         headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()";
+        return next(context);
+    }
+}
+
+/// <summary>
+/// The static files as the publish step compressed them (<c>app.js.br</c> beside <c>app.js</c>): a browser that takes Brotli gets the small one – the geometry kernel is 21 MB as it is
+/// and 5 MB this way. Nothing is compressed while the app runs, and without the small files (a build for development) the plain ones are sent.
+/// </summary>
+public sealed class PrecompressedFiles(RequestDelegate next, IWebHostEnvironment env)
+{
+    /// <summary>Where the address that was asked for is kept: the type of the file follows from it.</summary>
+    public const string OriginalPath = "PrecompressedFiles.Path";
+
+    public Task InvokeAsync(HttpContext context)
+    {
+        var request = context.Request;
+        if ((HttpMethods.IsGet(request.Method) || HttpMethods.IsHead(request.Method)) && request.Path.Value is { } path && Path.HasExtension(path) && !path.EndsWith(".br", StringComparison.OrdinalIgnoreCase)
+            && env.WebRootFileProvider.GetFileInfo(path + ".br") is { Exists: true, IsDirectory: false })
+        {
+            context.Response.Headers.Append("Vary", "Accept-Encoding");
+            if (request.Headers.AcceptEncoding.ToString().Split(',').Any(x => x.Trim().Split(';') is [var name, .. var rest] && name.Equals("br", StringComparison.OrdinalIgnoreCase) && !rest.Any(q => q.Replace(" ", "") is "q=0" or "q=0.0")))
+            {
+                context.Items[OriginalPath] = path;
+                request.Path = path + ".br";
+            }
+        }
+
         return next(context);
     }
 }
@@ -145,7 +186,7 @@ public sealed class OldAddresses(RequestDelegate next)
     }
 }
 
-/// <summary>The housekeeping that runs by itself: old sessions go, and a model that was deleted more than 30 days ago is removed for good.</summary>
+/// <summary>The housekeeping that runs by itself (<see cref="InstanceService.CleanUpAsync"/>): old sessions go, a model that was deleted more than 30 days ago is removed for good, the history is thinned out.</summary>
 public sealed class MaintenanceService(IServiceScopeFactory scopes, ILogger<MaintenanceService> logger) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -177,7 +218,7 @@ public sealed class MaintenanceService(IServiceScopeFactory scopes, ILogger<Main
     {
         using var scope = scopes.CreateScope();
         var result = await scope.ServiceProvider.GetRequiredService<InstanceService>().CleanUpAsync(ct);
-        logger.LogInformation("Housekeeping: {Sessions} old sessions and {Models} models removed.", result.Sessions, result.Models);
+        logger.LogInformation("Housekeeping: {Sessions} old sessions, {Models} models and {Steps} steps of the history removed.", result.Sessions, result.Models, result.Steps);
     }
 }
 

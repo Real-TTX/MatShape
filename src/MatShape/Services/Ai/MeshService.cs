@@ -40,6 +40,9 @@ public static class MeshService
 
     private const int MaxImageBytes = 12 * 1024 * 1024;
 
+    /// <summary>How long Meshy may take to accept a task (the pictures go along with it).</summary>
+    private static readonly TimeSpan CreateTimeout = TimeSpan.FromMinutes(2);
+
     /// <summary>Whether the editor offers the generation: the AI and the generation switched on, and the key stored.</summary>
     public static async Task<bool> IsAvailableAsync(AppDbContext db, IServiceProvider services, CancellationToken ct = default)
     {
@@ -55,7 +58,7 @@ public static class MeshService
             var prompt = (request.Prompt ?? string.Empty).Trim();
             return prompt.Length == 0
                 ? (null, Text.T("Ai.Mesh.Error.NoPrompt"))
-                : (new MeshyClient.Job("text", [], prompt.Length > MeshyClient.MaxPrompt ? prompt[..MeshyClient.MaxPrompt] : prompt), null);
+                : (new MeshyClient.Job("text", [], Text.Kept(prompt, MeshyClient.MaxPrompt)), null);
         }
 
         var images = request.Images ?? [];
@@ -124,11 +127,6 @@ public static class MeshService
         }
 
         var now = DateTime.UtcNow;
-        if (await LimitReasonAsync(db, settings.Mesh, userId, now, ct) is { } limit)
-        {
-            return (null, new Failure(limit, Codes.Limit));
-        }
-
         var run = new AiRun
         {
             Action = AiAction.Mesh,
@@ -142,17 +140,24 @@ public static class MeshService
             Model = settings.Mesh.Model,
             Prompt = job.Kind == "text" ? job.Prompt : Text.T("Ai.Mesh.RunPictures", job.Images.Count),
         };
-        db.AiRuns.Add(run);
+        if (await AiService.ReserveAsync(db, run, () => LimitReasonAsync(db, settings.Mesh, userId, now, ct), ct) is { } limit)
+        {
+            return (null, new Failure(limit, Codes.Limit));
+        }
+
         var number = 0;
-        void Step(AiStepKind kind, string text) => run.Steps.Add(new AiRunStep { Kind = kind, Text = text, Number = ++number, OccurredDate = DateTime.UtcNow, CreateUserId = userId });
+        void Step(AiStepKind kind, string text) => run.Steps.Add(new AiRunStep { Kind = kind, Text = Text.Kept(text, 60_000), Number = ++number, OccurredDate = DateTime.UtcNow, CreateUserId = userId });
 
         // the log names the request, never the pictures themselves
         var logged = MeshyClient.BodyOf(job with { Images = [.. job.Images.Select(i => $"{i[..i.IndexOf(',')]},… ({i.Length * 3 / 4 / 1024} KB)")] }, settings.Mesh);
         Step(AiStepKind.Message, $"POST {MeshyClient.PathOf(job)}\n{logged.ToJsonString(new JsonSerializerOptions { WriteIndented = true })}");
         string? path, error;
+
+        // from here on it costs credits: a page that is closed now must not lose the number of the task (it would be paid for, but counted and found by nobody)
+        using var timeout = new CancellationTokenSource(CreateTimeout);
         try
         {
-            (path, error) = await MeshyClient.CreateAsync(Http(services), settings.Mesh.BaseUrl, key, job, settings.Mesh, ct);
+            (path, error) = await MeshyClient.CreateAsync(Http(services), settings.Mesh.BaseUrl, key, job, settings.Mesh, timeout.Token);
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
         {
@@ -162,7 +167,7 @@ public static class MeshService
         if (path is null)
         {
             run.Status = AiRunStatus.Error;
-            run.Error = error;
+            run.Error = error is null ? null : Text.Kept(error, 2000);
             run.EndDate = DateTime.UtcNow;
             Step(AiStepKind.Warning, error ?? string.Empty);
             await db.SaveChangesAsync(CancellationToken.None);
@@ -211,10 +216,16 @@ public static class MeshService
                 return new State("failed", 0, run.Error, false);
         }
 
+        var task = info["task"]?.GetValue<string>();
+        if (string.IsNullOrEmpty(task))
+        {
+            // still being handed over to Meshy; when that never ended (the app was stopped in between), nothing will come of it
+            return run.StartDate > DateTime.UtcNow - CreateTimeout - CreateTimeout ? new State("pending", 0, null, false) : await EndAsync(db, run, AiRunStatus.Error, Text.T("Ai.Mesh.Error.Timeout"));
+        }
+
         var settings = await AiSettings.LoadAsync(db, ct);
         var key = await services.GetRequiredService<AiSecretStore>().LoadAsync(AiSecretStore.Installation, AiSecretStore.Meshy, ct);
-        var task = info["task"]?.GetValue<string>();
-        if (string.IsNullOrEmpty(key) || string.IsNullOrEmpty(task))
+        if (string.IsNullOrEmpty(key))
         {
             return await EndAsync(db, run, AiRunStatus.Error, Text.T("Ai.Mesh.Error.NoKey"));
         }
@@ -294,15 +305,8 @@ public static class MeshService
             return null;
         }
 
-        try
-        {
-            var bytes = await MeshyClient.DownloadAsync(Http(services), url, ct);
-            return bytes is null ? null : (bytes, type, format);
-        }
-        catch (HttpRequestException)
-        {
-            return null;
-        }
+        var bytes = await MeshyClient.DownloadAsync(Http(services), url, ct);
+        return bytes is null ? null : (bytes, type, format);
     }
 
     /// <summary>Stops a running generation of this person (a task that still waits gives its credits back at Meshy).</summary>
@@ -354,7 +358,10 @@ public static class MeshService
 
     public static bool HasKey(IServiceProvider services) => services.GetRequiredService<AiSecretStore>().Has(AiSecretStore.Installation, AiSecretStore.Meshy);
 
-    /// <summary>Saves the settings of the generation (the others stay) and the key: a typed key replaces the stored one, an empty field keeps it, <paramref name="removeKey"/> deletes it.</summary>
+    /// <summary>
+    /// Saves the settings of the generation (the others stay) and the key: a typed key replaces the stored one, an empty field keeps it, <paramref name="removeKey"/> deletes it – and so does
+    /// another server without a new key (<see cref="AiAdmin.SameServer"/>).
+    /// </summary>
     public static async Task<(bool Denied, List<FieldError> Errors)> SaveAsync(AiContext c, MeshSettings input, string? key, bool removeKey, CancellationToken ct = default)
     {
         if (!await UserAdmin.IsAdminAsync(c.Db, c.ActorId, ct))
@@ -391,6 +398,7 @@ public static class MeshService
         }
 
         var settings = await AiSettings.LoadAsync(c.Db, ct);
+        var moved = !AiAdmin.SameServer(settings.Mesh.BaseUrl, baseUrl);
         settings.Mesh = new MeshSettings
         {
             Enabled = input.Enabled,
@@ -400,15 +408,18 @@ public static class MeshService
             UserDaily = Math.Max(0, input.UserDaily),
             Monthly = Math.Max(0, input.Monthly),
         };
-        var row = await c.Services.GetRequiredService<AccountService>().SettingsAsync();
-        row.AiSettings = settings.ToJson();
-        await c.Db.SaveChangesAsync(ct);
+
+        // the old key goes before the new address is there: at no moment, and not after an error in between, is it sent to another server
         var store = c.Services.GetRequiredService<AiSecretStore>();
-        if (removeKey)
+        if (removeKey || moved)
         {
             await store.SaveAsync(AiSecretStore.Installation, AiSecretStore.Meshy, null, ct);
         }
-        else if (!string.IsNullOrEmpty(key))
+
+        var row = await c.Services.GetRequiredService<AccountService>().SettingsAsync();
+        row.AiSettings = settings.ToJson();
+        await c.Db.SaveChangesAsync(ct);
+        if (!removeKey && !string.IsNullOrEmpty(key))
         {
             await store.SaveAsync(AiSecretStore.Installation, AiSecretStore.Meshy, key, ct);
         }
@@ -464,11 +475,11 @@ public static class MeshService
     private static async Task<State> EndAsync(AppDbContext db, AiRun run, AiRunStatus status, string? error)
     {
         run.Status = status;
-        run.Error = error is { Length: > 2000 } e ? e[..2000] : error;
+        run.Error = error is null ? null : Text.Kept(error, 2000);
         run.EndDate = DateTime.UtcNow;
         if (error is not null)
         {
-            run.Steps.Add(new AiRunStep { Kind = AiStepKind.Warning, Text = error, Number = await NextStepAsync(db, run.Id, CancellationToken.None), OccurredDate = DateTime.UtcNow, CreateUserId = run.UserId });
+            run.Steps.Add(new AiRunStep { Kind = AiStepKind.Warning, Text = Text.Kept(error, 2000), Number = await NextStepAsync(db, run.Id, CancellationToken.None), OccurredDate = DateTime.UtcNow, CreateUserId = run.UserId });
         }
 
         await db.SaveChangesAsync(CancellationToken.None);

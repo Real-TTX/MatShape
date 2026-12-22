@@ -49,7 +49,7 @@ public static class Profiles
         }
 
         var name = input.DisplayName.Trim();
-        user.DisplayName = name.Length > 120 ? name[..120] : name;
+        user.DisplayName = Text.Cut(name, 120);
         user.Language = Languages.IsSupported(input.Language) ? Languages.Normalize(input.Language) : string.Empty;
         user.TimeZone = input.TimeZone;
         user.DefaultUnits = ModelUnits.IsUnit(input.DefaultUnits) ? input.DefaultUnits : ModelUnits.Default;

@@ -32,6 +32,9 @@ public sealed class ToolbarModel
     /// <summary>The search is a field right in the toolbar (at its left) and Filter and Sort stand at its right end; without it the search is a button that opens a dialog.</summary>
     public bool SearchField { get; init; }
 
+    /// <summary>A list that cannot be searched (the history of a model): no search at all, only its filters and the count.</summary>
+    public bool Searchable { get; init; } = true;
+
     /// <summary>Search, filter and sort are icon buttons in the top bar (partial _ToolbarTop in the section TopActions; the app is a phone app first): no toolbar above the list, its chips and dialogs stay.</summary>
     public bool InTopBar { get; init; }
 
@@ -181,9 +184,12 @@ public static class ListQuery
     public static int Page(HttpRequest request)
         => int.TryParse(request.Query["page"], out var p) && p > 0 ? p : 1;
 
+    /// <summary>How many rows stand before a page (a page somebody made up can be far behind the last one: then all there can be).</summary>
+    public static int Before(int page, int pageSize) => (int)Math.Min(int.MaxValue, (Math.Max(1L, page) - 1) * pageSize);
+
     public static string? Text(HttpRequest request, string name)
     {
-        var value = request.Query[name].ToString().Trim();
+        var value = request.Query[name].ToString().Replace("\0", string.Empty).Trim();
         return value.Length == 0 ? null : value;
     }
 
@@ -197,5 +203,5 @@ public static class ListQuery
         };
 
     public static IEnumerable<T> Slice<T>(IEnumerable<T> source, int page, int pageSize)
-        => source.Skip((page - 1) * pageSize).Take(pageSize);
+        => source.Skip(Before(page, pageSize)).Take(pageSize);
 }

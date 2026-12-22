@@ -1,0 +1,74 @@
+@page "/Models/History"
+@model MatShape.Pages.Models.HistoryModel
+@{
+    ViewData["Title"] = Model.ModelName;
+    ViewData["PageSub"] = L["History.Sub"].Value;
+    ViewData["Crumbs"] = new List<(string, string?)> { (L["Models.Title"].Value, "/Models"), (Model.ModelName, null) };
+}
+
+@section TopActions {
+    <a class="mat-btn mat-btn--secondary mat-btn--icon" href="/Models/Studio/@Model.Id" aria-label="@L["Models.Open"]" data-tip="@L["Models.Open"]">@Ui.Icon("external")</a>
+}
+
+<partial name="_ModelTabs" model='(Model.Id, "history", Model.IsOwner)' />
+
+<div class="mat-list">
+    @if (Model.Listing.Rows.Count == 0)
+    {
+        <partial name="_Empty" model="@(new EmptyStateModel("history", L["History.Empty.Title"].Value, L["History.Empty.Text"].Value, true, null, null, null))" />
+    }
+    else
+    {
+        <partial name="_Toolbar" model="Model.Toolbar" />
+        <ms-table caption="@L["History.Title"]">
+            <thead>
+                <tr>
+                    <th scope="col">@L["History.Col.Change"]</th>
+                    <th scope="col">@L["History.Col.Tab"]</th>
+                    <th scope="col">@L["History.Col.By"]</th>
+                    <th scope="col">@L["History.Col.When"]</th>
+                    <th scope="col"><span class="mat-sr-only">@L["Common.Actions"]</span></th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var c in Model.Listing.Rows)
+                {
+                    var when = Dates.Stamp(c.SavedDate, Model.Zone);
+                    var origin = c.Kind is StudioChangeKind.Start or StudioChangeKind.Restore or StudioChangeKind.Delete;
+                    <tr>
+                        <td data-label="@L["History.Col.Change"]">
+                            <div class="ms-step">
+                                @Model.Line(c)
+                                @if (c.Current) { <span class="mat-pill mat-pill--accent">@L["History.Current"]</span> }
+                                @if (c.Summary.Items.Count > 0 && (origin || c.Summary.Items.Count > 3 || c.Summary.Items.Any(i => i.Values.Count > 0)))
+                                {
+                                    <details class="ms-details ms-details--row">
+                                        <summary>@L["History.Details"]</summary>
+                                        <partial name="_Changes" model="(c.Summary.Items, c.Summary.More)" />
+                                    </details>
+                                }
+                            </div>
+                        </td>
+                        <td data-label="@L["History.Col.Tab"]">@c.StudioName@if (c.StudioDeleted) { <text> </text><span class="mat-pill mat-pill--plain">@L["History.TabDeleted"]</span> }</td>
+                        <td data-label="@L["History.Col.By"]">@(c.By ?? "–")</td>
+                        <td data-label="@L["History.Col.When"]" class="mat-mono">@when</td>
+                        <td class="mat-table__cell-actions">
+                            <div class="mat-table__actions">
+                                <a class="mat-btn mat-btn--ghost mat-btn--icon mat-btn--sm" href="/Models/Studio/@Model.Id?version=-@c.Id#studio--@c.StudioId" aria-label="@L["History.ViewNamed", when]" data-tip="@L["History.View"]">@Ui.Icon("eye")</a>
+                                @if (Model.CanEdit && !c.Current)
+                                {
+                                    <form method="post" asp-page-handler="Restore" asp-route-id="@Model.Id" asp-route-change="@c.Id">
+                                        <button type="submit" class="mat-btn mat-btn--ghost mat-btn--icon mat-btn--sm" aria-label="@L["History.RestoreNamed", when]" data-tip="@L["History.Restore"]"
+                                                data-confirm="@L["History.RestoreConfirm", c.StudioName, when]" data-confirm-ok="@L["History.Restore"]">@Ui.Icon("restore")</button>
+                                    </form>
+                                }
+                            </div>
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </ms-table>
+        <partial name="_Pager" model="Model.Pager" />
+        <p class="mat-hint">@L["History.Hint"]</p>
+    }
+</div>

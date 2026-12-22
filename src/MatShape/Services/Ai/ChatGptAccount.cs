@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using MatShape.Localization;
 
 namespace MatShape.Services.Ai;
 
@@ -39,7 +40,7 @@ public interface IChatGptTokenStore
 }
 
 /// <summary>
-/// "Mit ChatGPT anmelden": MatShape signs in to a ChatGPT account the way OpenAI's Codex CLI does — the OAuth
+/// "Sign in with ChatGPT": MatShape signs in to a ChatGPT account the way OpenAI's Codex CLI does — the OAuth
 /// <b>device code</b> flow — and then uses that account for its AI calls instead of an API key. Every ChatGPT profile has a sign-in
 /// of its own (its own token store and its own <see cref="ChatGptLoginState"/>).
 ///
@@ -71,10 +72,10 @@ public class ChatGptAccount
     private readonly Action<string>? _log;
 
     /// <param name="userAgent">The application's own name ("MatShape/0.1") — never a library default.</param>
-    /// <param name="originator">The backend's originator header ("designthix").</param>
-    /// <param name="settingsHint">Where the person signs in again, for the error texts ("Verwaltung → KI").</param>
+    /// <param name="originator">The backend's originator header ("matshape").</param>
+    /// <param name="settingsHint">Where the person signs in again, for the error texts ("Administration → AI").</param>
     public ChatGptAccount(IChatGptTokenStore store, Func<HttpClient> http, ChatGptEndpoints ep, ChatGptLoginState state,
-        string userAgent, string originator, string settingsHint = "Verwaltung → KI", Action<string>? log = null)
+        string userAgent, string originator, string settingsHint, Action<string>? log = null)
     {
         _store = store; _http = http; _ep = ep; _state = state; _log = log;
         UserAgent = userAgent; Originator = originator; _hint = settingsHint;
@@ -170,17 +171,17 @@ public class ChatGptAccount
         try
         {
             var r = await SendAsync(HttpMethod.Post, $"{_ep.Issuer}/api/accounts/deviceauth/usercode", Json(new { client_id = ClientId }), ct);
-            if (r.NetError is not null) return (null, "OpenAI ist nicht erreichbar: " + r.NetError);
-            if (r.Status == 404) return (null, "Die Geräte-Anmeldung ist bei OpenAI für diesen Zugang nicht aktiviert.");
-            if (r.Status == 429) return (null, "OpenAI bremst gerade (zu viele Anfragen). Bitte in einer Minute erneut versuchen.");
-            if (r.Status != 200) return (null, $"OpenAI hat die Anmeldung nicht gestartet (HTTP {r.Status}).");
+            if (r.NetError is not null) return (null, Text.T("Ai.ChatGpt.Unreachable", r.NetError));
+            if (r.Status == 404) return (null, Text.T("Ai.ChatGpt.NoCodes"));
+            if (r.Status == 429) return (null, Text.T("Ai.ChatGpt.Busy"));
+            if (r.Status != 200) return (null, Text.T("Ai.ChatGpt.NotStarted", r.Status));
 
             using var doc = ParseJson(r.Body);
             var root = doc?.RootElement;
             var deviceAuthId = Str(root, "device_auth_id");
             var userCode = Str(root, "user_code") ?? Str(root, "usercode");
             if (string.IsNullOrEmpty(deviceAuthId) || string.IsNullOrEmpty(userCode))
-                return (null, "OpenAI hat keinen Anmelde-Code geliefert (unerwartete Antwort).");
+                return (null, Text.T("Ai.ChatGpt.NoCode"));
             var interval = Math.Max(_ep.MinPollSeconds, IntervalOf(root));
             _state.Pending = new PendingLogin
             {
@@ -199,7 +200,7 @@ public class ChatGptAccount
     {
         var p = _state.Pending;
         if (p is null) return;
-        if (DateTime.UtcNow >= p.ExpiresAt) { _state.Pending = null; _state.LastLoginError = "Der Code ist abgelaufen. Bitte die Anmeldung neu starten."; return; }
+        if (DateTime.UtcNow >= p.ExpiresAt) { _state.Pending = null; _state.LastLoginError = Text.T("Ai.ChatGpt.Expired"); return; }
         if (DateTime.UtcNow < p.NextPollAt) return;
 
         await _state.Lock.WaitAsync(ct);
@@ -212,18 +213,18 @@ public class ChatGptAccount
             var r = await SendAsync(HttpMethod.Post, $"{_ep.Issuer}/api/accounts/deviceauth/token", Json(new { device_auth_id = p.DeviceAuthId, user_code = p.UserCode }), ct);
             if (r.NetError is not null)
             {
-                if (++_state.TransportErrors >= MaxTransportErrors) FailLogin("OpenAI ist nicht erreichbar: " + r.NetError);
+                if (++_state.TransportErrors >= MaxTransportErrors) FailLogin(Text.T("Ai.ChatGpt.Unreachable", r.NetError));
                 return;
             }
             _state.TransportErrors = 0;
             if (r.Status is 403 or 404) return;                                   // not typed in yet
             if (r.Status == 429) { p.NextPollAt = DateTime.UtcNow.AddSeconds(Math.Max(p.IntervalSeconds, 10)); return; }
-            if (r.Status != 200) { FailLogin($"OpenAI hat die Anmeldung abgebrochen (HTTP {r.Status})."); return; }
+            if (r.Status != 200) { FailLogin(Text.T("Ai.ChatGpt.Aborted", r.Status)); return; }
 
             using var doc = ParseJson(r.Body);
             var code = Str(doc?.RootElement, "authorization_code");
             var verifier = Str(doc?.RootElement, "code_verifier");
-            if (string.IsNullOrEmpty(code) || string.IsNullOrEmpty(verifier)) { FailLogin("OpenAI hat keinen Autorisierungs-Code geliefert."); return; }
+            if (string.IsNullOrEmpty(code) || string.IsNullOrEmpty(verifier)) { FailLogin(Text.T("Ai.ChatGpt.NoCode")); return; }
 
             var x = await SendAsync(HttpMethod.Post, $"{_ep.Issuer}/oauth/token", Form(new()
             {
@@ -232,12 +233,12 @@ public class ChatGptAccount
             }), ct);
             if (x.NetError is not null || x.Status != 200)
             {
-                FailLogin("Der Token-Tausch bei OpenAI ist fehlgeschlagen" + (x.NetError is null ? $" (HTTP {x.Status}: {ErrorText(x.Body)})." : ": " + x.NetError));
+                FailLogin(Text.T("Ai.ChatGpt.NotFinished", x.NetError ?? $"HTTP {x.Status}, {ErrorText(x.Body)}"));
                 return;
             }
             using var td = ParseJson(x.Body);
             var t = new TokenSet { ConnectedAt = DateTime.UtcNow };
-            if (!Apply(t, td?.RootElement)) { FailLogin("OpenAI hat keinen Zugriffs-Token geliefert."); return; }
+            if (!Apply(t, td?.RootElement)) { FailLogin(Text.T("Ai.ChatGpt.NoCode")); return; }
             await SaveAsync(t, ct);
             _state.Pending = null; _state.LastLoginError = null;
             _log?.Invoke($"ChatGPT sign-in completed for {t.Email} (plan {t.Plan})");
@@ -254,7 +255,7 @@ public class ChatGptAccount
     public async Task<(string? Token, string? AccountId, string? Error)> GetAccessTokenAsync(CancellationToken ct = default, bool force = false)
     {
         var t = await LoadAsync(ct);
-        if (t is null) return (null, null, "Nicht bei ChatGPT angemeldet.");
+        if (t is null) return (null, null, Text.T("Ai.ChatGpt.NotSignedIn"));
         if (t.Dead) return (null, null, t.Error ?? DeadMessage);
         if (!force && t.ExpiresAt > DateTime.UtcNow + RefreshSkew) return (t.AccessToken, t.AccountId, null);
 
@@ -262,7 +263,7 @@ public class ChatGptAccount
         try
         {
             t = await LoadAsync(ct);   // another caller may have rotated the token while we waited — replaying the old one would kill the sign-in
-            if (t is null) return (null, null, "Nicht bei ChatGPT angemeldet.");
+            if (t is null) return (null, null, Text.T("Ai.ChatGpt.NotSignedIn"));
             if (t.Dead) return (null, null, t.Error ?? DeadMessage);
             if (!force && t.ExpiresAt > DateTime.UtcNow + RefreshSkew) return (t.AccessToken, t.AccountId, null);
             if (string.IsNullOrEmpty(t.RefreshToken)) return await MarkDeadAsync(t, DeadMessage, ct);
@@ -289,19 +290,19 @@ public class ChatGptAccount
             {
                 _log?.Invoke($"ChatGPT refresh was refused ({r.Status} {code}) — the sign-in is dead");
                 return await MarkDeadAsync(t, code == "refresh_token_reused"
-                    ? "Der Refresh-Token wurde bereits von einem anderen Client verbraucht (z. B. Codex CLI oder Hermes mit demselben Konto) – bitte neu anmelden."
+                    ? Text.T("Ai.ChatGpt.Reused", _hint)
                     : DeadMessage, ct);
             }
 
             // Transient (network, 5xx, 429): keep the sign-in. A token that is still valid for a little longer can carry this call.
             _log?.Invoke($"ChatGPT token refresh failed transiently: {r.Status} {r.NetError ?? ErrorText(r.Body)}");
             if (t.ExpiresAt > DateTime.UtcNow.AddSeconds(10)) return (t.AccessToken, t.AccountId, null);
-            return (null, null, "Die ChatGPT-Anmeldung konnte gerade nicht erneuert werden (" + (r.NetError ?? $"HTTP {r.Status}") + "). Bitte später erneut versuchen.");
+            return (null, null, Text.T("Ai.ChatGpt.NotRenewed", r.NetError ?? $"HTTP {r.Status}"));
         }
         finally { _state.Lock.Release(); }
     }
 
-    private string DeadMessage => $"Die ChatGPT-Anmeldung ist abgelaufen oder wurde widerrufen – bitte unter {_hint} neu anmelden.";
+    private string DeadMessage => Text.T("Ai.ChatGpt.Dead", _hint);
     private static readonly HashSet<string> PermanentCodes = new(StringComparer.OrdinalIgnoreCase)
         { "invalid_grant", "invalid_token", "invalid_request", "unauthorized_client", "refresh_token_reused", "refresh_token_expired", "refresh_token_invalidated" };
 
@@ -369,7 +370,7 @@ public class ChatGptAccount
             for (var attempt = 0; ; attempt++)
             {
                 var (token, accountId, error) = await GetAccessTokenAsync(ct, force: attempt > 0);
-                if (token is null) return Fail(error ?? "Nicht bei ChatGPT angemeldet.", model);
+                if (token is null) return Fail(error ?? Text.T("Ai.ChatGpt.NotSignedIn"), model);
 
                 var client = _http();
                 client.Timeout = TimeSpan.FromSeconds(280);
@@ -389,22 +390,22 @@ public class ChatGptAccount
                 _log?.Invoke($"ChatGPT call failed: {status} {(raw.Length > 600 ? raw[..600] : raw)}");
                 return Fail(status switch
                 {
-                    401 or 403 => $"ChatGPT hat den Zugriff abgelehnt (HTTP {status}) – bitte unter {_hint} neu anmelden.",
-                    429 => "Das Kontingent des ChatGPT-Kontos ist gerade erreicht: " + ErrorText(raw),
-                    _ => $"ChatGPT-Fehler {status}: {ErrorText(raw)}",
+                    401 or 403 => Text.T("Ai.ChatGpt.Denied", status, _hint),
+                    429 => Text.T("Ai.ChatGpt.Quota", ErrorText(raw)),
+                    _ => Text.T("Ai.ChatGpt.Error", status, ErrorText(raw)),
                 }, model);
             }
         }
         catch (Exception ex) when (ex is HttpRequestException or IOException && !ct.IsCancellationRequested)
         {
-            // A refused or dropped connection: .NET's own text is English and OS-localised — the person gets one plain German sentence.
+            // A refused or dropped connection: .NET's own text is English and OS-localised — the person gets one plain sentence in their language.
             _log?.Invoke("ChatGPT connection failed: " + ex.Message);
-            return Fail("Die Verbindung zu ChatGPT ist fehlgeschlagen oder wurde unterbrochen. Bitte später erneut versuchen.", model);
+            return Fail(Text.T("Ai.ChatGpt.Lost"), model);
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
             _log?.Invoke("ChatGPT call threw: " + ex.Message);
-            return Fail($"KI-Aufruf fehlgeschlagen: {ex.Message}", model);
+            return Fail(Text.T("Ai.Failed", ex.Message), model);
         }
     }
 
@@ -500,9 +501,9 @@ public class ChatGptAccount
         }
 
         if (failure is not null) return Fail(failure, null);
-        if (!completed) return Fail("Die Antwort von ChatGPT wurde unterbrochen.", null);
+        if (!completed) return Fail(Text.T("Ai.ChatGpt.Broken"), null);
         var answer = text.Length > 0 ? text.ToString() : completedText ?? "";
-        if (string.IsNullOrWhiteSpace(answer)) return new AiResponse { Ok = false, Error = "ChatGPT hat eine leere Antwort geliefert.", PromptTokens = prompt, CompletionTokens = completion };
+        if (string.IsNullOrWhiteSpace(answer)) return new AiResponse { Ok = false, Error = Text.T("Ai.ChatGpt.Nothing"), PromptTokens = prompt, CompletionTokens = completion };
         return new AiResponse { Ok = true, Text = answer, PromptTokens = prompt, CompletionTokens = completion };
     }
 
@@ -531,8 +532,8 @@ public class ChatGptAccount
         }
         message ??= root.TryGetProperty("message", out var rm) && rm.ValueKind == JsonValueKind.String ? rm.GetString() : null;
         if (type == "response.incomplete" && message is null)
-            message = holder.TryGetProperty("incomplete_details", out var det) && det.TryGetProperty("reason", out var why) ? "unvollständig: " + why.GetString() : "unvollständig";
-        return "ChatGPT hat die Antwort nicht geliefert: " + (message ?? code ?? "unbekannter Fehler") + (code is not null && message is not null ? $" ({code})" : "");
+            message = holder.TryGetProperty("incomplete_details", out var det) && det.TryGetProperty("reason", out var why) ? $"{Text.T("Ai.ChatGpt.Incomplete")}: {why.GetString()}" : Text.T("Ai.ChatGpt.Incomplete");
+        return Text.T("Ai.ChatGpt.Failed", (message ?? code ?? Text.T("Ai.Call.Unknown")) + (code is not null && message is not null ? $" ({code})" : ""));
     }
 
     private static AiResponse Fail(string error, string? model) => new() { Ok = false, Error = error, Model = model };
@@ -654,5 +655,5 @@ public class ChatGptAccount
         return Trunc(body);
     }
 
-    private static string Trunc(string s) => s.Length > 300 ? s[..300] : s;
+    private static string Trunc(string s) => Text.Cut(s, 300);
 }

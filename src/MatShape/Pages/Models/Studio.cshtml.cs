@@ -1,4 +1,5 @@
 using MatShape.Data;
+using MatShape.Localization;
 using MatShape.Services;
 using MatShape.Services.Models;
 using Microsoft.AspNetCore.Mvc;
@@ -18,6 +19,13 @@ public sealed class StudioModel(AppDbContext db) : AppPageModel
         if (await ModelAccess.FindAsync(db, Actor.Of(UserId), id) is not { } access)
         {
             return NotFound();
+        }
+
+        if (version is { } wanted && !await VersionService.ExistsAsync(db, Actor.Of(UserId), id, wanted))
+        {
+            // deleted since the list or the link was made, or thinned out of the history
+            FlashError(Text.T(wanted < 0 ? "History.Gone" : "Compare.Gone"));
+            return LocalRedirect($"/Models/{(wanted < 0 ? "History" : "Versions")}?id={id}");
         }
 
         var ai = access.CanEdit && version is null && await MatShape.Services.Ai.AiService.IsAvailableAsync(db, HttpContext.RequestServices);

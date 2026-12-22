@@ -1,0 +1,28 @@
+@model (IReadOnlyList<DiffItem> Items, int More)
+@*
+    What is different between two states (the history, two versions): one line per feature, part, instance ... with a mark for added, removed and changed, and below it the values that changed.
+*@
+<ul class="ms-changes">
+    @foreach (var item in Model.Items)
+    {
+        <li class="ms-change ms-change--@item.Kind.ToString().ToLowerInvariant()">
+            <span class="ms-change__mark" aria-hidden="true">@(item.Kind switch { DiffKind.Added => "+", DiffKind.Removed => "–", _ => "•" })</span>
+            <span class="ms-change__body">
+                <span>@DiffText.Short(item)@if (item.What is "feature" or "part" or "instance" or "mate" && DiffText.TypeName(item) is { } type && type != item.Name) { <text> </text><span class="ms-muted">@type</span> }</span>
+                @if (item.Values.Count > 0)
+                {
+                    <span class="ms-change__values">
+                        @foreach (var value in item.Values)
+                        {
+                            <span class="ms-change__value">@DiffText.Value(value, DiffText.Scope(item))</span>
+                        }
+                    </span>
+                }
+            </span>
+        </li>
+    }
+    @if (Model.More > 0)
+    {
+        <li class="ms-muted">@L["History.MoreChanges", Model.More]</li>
+    }
+</ul>

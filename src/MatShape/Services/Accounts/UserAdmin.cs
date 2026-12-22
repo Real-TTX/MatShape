@@ -86,7 +86,7 @@ public static class UserAdmin
 
         var total = await db.Users.CountAsync(ct);
         var matching = await query.CountAsync(ct);
-        var rows = await query.Skip((criteria.Page - 1) * criteria.PageSize).Take(criteria.PageSize)
+        var rows = await query.Skip(ListQuery.Before(criteria.Page, criteria.PageSize)).Take(criteria.PageSize)
             .Select(u => new
             {
                 u.Id, u.DisplayName, u.Email, u.Role, u.IsActive, u.LockoutUntil, u.LastLoginDate, u.CreateDate,
@@ -172,7 +172,7 @@ public static class UserAdmin
             return new UserSaved(errors);
         }
 
-        user.DisplayName = input.DisplayName.Trim();
+        user.DisplayName = Text.Cut(input.DisplayName.Trim(), 120);
         user.Email = email;
         user.Role = Enum.IsDefined(input.Role) ? input.Role : UserRole.User;
         user.IsActive = input.IsActive;
@@ -188,7 +188,7 @@ public static class UserAdmin
         return new UserSaved([], EndSessions: !input.IsActive || newPassword);
     }
 
-    /// <summary>Deletes an account for good (GDPR Art. 17, the same as when the person deletes it); the sessions end first. Team projects stay with their teams.</summary>
+    /// <summary>Deletes an account for good (GDPR Art. 17, the same as when the person deletes it); the sessions end first.</summary>
     public static async Task<UserDeleted> DeleteAsync(AppDbContext db, SessionService sessions, AccountDataService accountData, long actorId, long id, CancellationToken ct = default)
     {
         if (!await IsAdminAsync(db, actorId, ct))

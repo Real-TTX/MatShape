@@ -16,8 +16,11 @@ public readonly record struct Actor(long? UserId, Guid? LinkToken = null)
     public Actor WithLink(Guid token) => this with { LinkToken = token };
 }
 
-/// <summary>A model together with what the asking person may do with it.</summary>
-public sealed record ModelAccessInfo(Model Model, ModelRole Role)
+/// <summary>
+/// A model together with what the asking person may do with it. <paramref name="ViaLink"/>: they see it only because they hold its link. The link shows the newest state of the model and
+/// nothing else, so the versions, the history and the names of the people stay closed to such an actor (<see cref="ModelAccess.InsideAsync"/>).
+/// </summary>
+public sealed record ModelAccessInfo(Model Model, ModelRole Role, bool ViaLink = false)
 {
     public bool CanEdit => Role >= ModelRole.Editor;
 
@@ -44,44 +47,34 @@ public static class ModelAccess
             return null;
         }
 
-        var role = await RoleAsync(db, actor, model, ct);
-        return role >= minimum && role > ModelRole.None ? new ModelAccessInfo(model, role) : null;
+        var own = await OwnRoleAsync(db, actor, model, ct);
+        var link = actor.LinkToken is { } token && token == model.ShareToken ? LinkRole(model.LinkMode) : ModelRole.None;
+        var role = own >= link ? own : link;
+        return role >= minimum && role > ModelRole.None ? new ModelAccessInfo(model, role, ViaLink: own == ModelRole.None) : null;
     }
+
+    /// <summary>Like <see cref="FindAsync"/>, but only for the people of the model (its owner and members): what the link does not show – versions, history – starts here.</summary>
+    public static async Task<ModelAccessInfo?> InsideAsync(AppDbContext db, Actor actor, long modelId, ModelRole minimum = ModelRole.Viewer, CancellationToken ct = default)
+        => await FindAsync(db, actor, modelId, minimum, ct: ct) is { ViaLink: false } access ? access : null;
 
     /// <summary>The model a link opens (with the role the link gives), or <c>null</c> when no model has this link or it is switched off.</summary>
     public static async Task<ModelAccessInfo?> FindByLinkAsync(AppDbContext db, Guid token, CancellationToken ct = default)
     {
         var model = await db.Models.AsNoTracking().FirstOrDefaultAsync(d => d.ShareToken == token && d.LinkMode != LinkMode.Off, ct);
-        return model is null ? null : new ModelAccessInfo(model, LinkRole(model.LinkMode));
+        return model is null ? null : new ModelAccessInfo(model, LinkRole(model.LinkMode), ViaLink: true);
     }
 
-    /// <summary>The role of the actor on a model: the owner, a member, the link, whichever is best.</summary>
-    public static async Task<ModelRole> RoleAsync(AppDbContext db, Actor actor, Model model, CancellationToken ct = default)
+    /// <summary>The role of the person themselves: the owner or a member; none for a guest and for everybody the model is not shared with.</summary>
+    private static async Task<ModelRole> OwnRoleAsync(AppDbContext db, Actor actor, Model model, CancellationToken ct)
     {
-        var role = ModelRole.None;
-        if (actor.UserId is { } userId)
+        if (actor.UserId is not { } userId)
         {
-            if (model.OwnerId == userId)
-            {
-                return ModelRole.Owner;
-            }
-
-            var member = await db.ModelMembers.AsNoTracking()
-                .Where(m => m.ModelId == model.Id && m.UserId == userId)
-                .Select(m => (ModelRole?)m.Role)
-                .FirstOrDefaultAsync(ct);
-            if (member is { } memberRole)
-            {
-                role = memberRole;
-            }
+            return ModelRole.None;
         }
 
-        if (actor.LinkToken is { } token && token == model.ShareToken && LinkRole(model.LinkMode) > role)
-        {
-            role = LinkRole(model.LinkMode);
-        }
-
-        return role;
+        return model.OwnerId == userId
+            ? ModelRole.Owner
+            : await db.ModelMembers.AsNoTracking().Where(m => m.ModelId == model.Id && m.UserId == userId).Select(m => (ModelRole?)m.Role).FirstOrDefaultAsync(ct) ?? ModelRole.None;
     }
 
     /// <summary>The role a link gives: looking only.</summary>

@@ -32,7 +32,7 @@
             <dl class="ms-keys__list">
                 @foreach (var k in group.Keys)
                 {
-                    <dt>@foreach (var part in k.Keys.Split(" / ")) { <kbd>@part</kbd> }</dt><dd>@L["Keys." + k.Text]</dd>
+                    <dt>@foreach (var part in k.Keys.Split(" / ")) { <kbd>@KeyMap.Label(part)</kbd> }</dt><dd>@L["Keys." + k.Text]</dd>
                 }
             </dl>
         }
@@ -43,6 +43,12 @@
     <div class="mat-card__body">
         <p>@L["About.Family"]</p>
         <p class="ms-muted">@L["About.Libraries"]</p>
+        <ul class="ms-muted">
+            <li>@L["About.Library.Geometry"]: OpenCascade 8, occt-wasm (<a href="~/lib/occt-wasm/LICENSE_LGPL_21.txt">LGPL 2.1</a>, <a href="~/lib/occt-wasm/OCCT_LGPL_EXCEPTION.txt">@L["About.Library.Exception"]</a>, <a href="~/lib/occt-wasm/SOURCE.txt">@L["About.Library.Source"]</a>)</li>
+            <li>@L["About.Library.Meshes"]: Manifold (<a href="~/lib/manifold/LICENSE.txt">Apache 2.0</a>)</li>
+            <li>@L["About.Library.Iges"]: occt-import-js (<a href="~/lib/occt/license.occt-import-js.txt">LGPL 2.1</a>)</li>
+            <li>@L["About.Library.View"]: three.js (<a href="~/lib/three/LICENSE.txt">MIT</a>)</li>
+        </ul>
         <p class="ms-muted">@L["About.Author"]</p>
     </div>
 </div>

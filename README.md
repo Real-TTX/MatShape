@@ -6,13 +6,13 @@
 
 **3D CAD in the browser – parametric parts from sketches and features, self-hosted.**
 
-Constraint sketches, a full set of features (fillet, chamfer, hole, shell, sweep, loft …), drawings and assemblies as tabs,
-STEP export, versions, sharing and an AI assistant that models from words or pictures.
+An exact geometry kernel, constraint sketches, a full set of features, associative drawings and moving assemblies as tabs,
+STEP in and out, a complete history, sharing and an AI assistant that models from words or pictures.
 One app container and PostgreSQL, no cloud, no CDN.
 
 </div>
 
-![A flange: variables, sketches, extrude, revolve, circular pattern and a boolean in the feature list](docs/images/studio.png)
+![A flange with its feature list: variables, sketches, extrusions, a hole and its bolt pattern, a fillet and a chamfer](docs/images/studio.png)
 
 ---
 
@@ -21,17 +21,22 @@ One app container and PostgreSQL, no cloud, no CDN.
 The parametric CAD tools on the web are great – as long as your parts may live on someone else's servers. MatShape
 brings the same way of working to your own server: a **model** holds **Part Studios**, a Part Studio is an ordered
 list of **features** (sketch, extrude, revolve, boolean, pattern …) that is run from the top to make the parts. Change a
-dimension or a variable and the model follows. The geometry is computed in the browser; the server stores the history,
-checks it and decides who may see and change what.
+dimension or a variable and the model follows. The geometry is computed in the browser – exactly, by OpenCascade – and the
+server stores the history, checks it and decides who may see and change what.
+
+How far this is from OnShape, and what comes next: [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## At a glance
 
 **Sketching – constraint-based, like the CAD tools on the web**
 - Sketch on Top / Front / Right, on offset planes or directly on a **flat face** of a part
-- Line (as a chain), **spline**, rectangle, centre rectangle, circle, **ellipse**, 3-point arc, **tangent arc (T)**, polygon, **slot**, point,
-  **text** (the outlines of the letters), **construction geometry** – every shape by click – click or by **press – drag – release**
-- **Editing like OnShape**: **trim (M)** – click or drag across the pieces –, **offset (O)** of a chain, **sketch fillet** of a corner, **mirror**
-  (the copies held symmetric), a **picture behind the sketch** to trace it
+- Line (as a chain), **spline**, rectangle (by corners, by its centre, at an angle), circle (by its centre, through 3 points), **ellipse**, 3-point arc,
+  **tangent arc (T)**, polygon (inside or around a circle), **slot** (straight or along an arc), point, **text** that can be edited again,
+  **construction geometry** – every shape by click – click or by **press – drag – release**
+- **Type sizes while drawing**: the fields at the pointer take length, angle, width, radius … and become dimensions; Tab goes to the next one
+- **Editing like OnShape**: **trim (M)** – click or drag across the pieces –, **extend**, **split**, **offset (O)** of a chain, **sketch fillet** and
+  **chamfer** of a corner, **mirror**, move, copy, turn, scale, **linear and circular patterns** – the constraints that still hold stay, the copies are
+  tied; a **picture behind the sketch** to trace it, **DXF and SVG files** as curves
 - Drawing sets the obvious **constraints** by itself: a rectangle is four lines with H/V, a snapped end is coincident, a
   point on a curve stays on it, a nearly level line becomes horizontal
 - Constraints **Coincident (I), Horizontal (H), Vertical (V), Parallel, Perpendicular, Tangent, Equal, Midpoint,
@@ -39,8 +44,8 @@ checks it and decides who may see and change what.
 - **Dimension tool (D)**: click two points, a point and a line, two lines (distance or angle) or one line, circle or arc,
   then type the value – also expressions with variables (`#width / 2`)
 - **Colours tell the state**: blue = still free, black = fully defined, red = conflict. The sketch box shows the degrees of
-  freedom; conflicting constraints are listed there (and flagged in the feature tree) and are **not applied**, so the
-  geometry never tears apart
+  freedom; conflicting constraints are listed there with **the reason and a way out** (and flagged in the feature tree) and are
+  **not applied**, so the geometry never tears apart
 - **Snapping you can see**: the pointer snaps to ends and centres (•), the middle of lines (M), onto curves, level or upright (H / V),
   at a right angle to the line before (⊥) and lines up with other points (dashed guides); the symbol and the length stand at the pointer.
   No grid snapping – sizes come from dimensions
@@ -53,23 +58,33 @@ checks it and decides who may see and change what.
 - **Profiles like OnShape**: every enclosed region counts – a line across a rectangle makes two profiles, a line ending at a corner
   does not spoil one, crossing lines enclose what they enclose
 - Select by clicking or with a **box** (to the right: wholly inside, to the left: touched); dragging moves entities as far as the
-  constraints allow – a solver (Levenberg-Marquardt with a rank analysis) holds them
-- **Geometry from the model**: **Use (U)** projects a clicked edge into the sketch, **Section** takes the cut of the parts by the
-  sketch plane, **Outline** their silhouette – as lines, arcs and circles (recognised from the mesh), fixed and black like in OnShape
+  constraints allow – a sparse solver holds them, also in sketches with hundreds of curves
+- **Geometry from the model that follows it**: **Use (U)** projects edges, corners and faces into the sketch and again whenever the model
+  changes; **Section** takes the cut of the parts by the sketch plane, **Outline** their silhouette
 
-**Modelling**
-- **Features**: extrude (blind, symmetric, through all; new / add / remove / intersect), revolve, **sweep** (a profile along a path),
-  **loft** (through profiles), **fillet**, **chamfer**, **hole** (simple, counterbore, countersink, through or with a drill point, tapped),
-  **shell**, **rib**, **draft**, **thread** (a real 60° thread), boolean, move / rotate / copy, mirror, linear and circular pattern,
-  split at a plane, delete part, offset plane, **variable**, **import** (STL; STEP / IGES see below)
-- **Fillet (Shift+F) and chamfer**: click edges in the view (they light up under the pointer), a face takes all its edges, or
-  every edge of a part; outer edges are cut round, inner edges filled round; chained edges are mitred, three rounded edges
-  meet in a ball corner; chamfer with one distance or two. The edges are known by the **names of their faces**
-  (`<extrude>:end`, `<extrude>:<sketch line>` …), so they are found again when a dimension changes
+**Modelling – exact bodies, not meshes**
+- The kernel is **OpenCascade 8** as WebAssembly in a worker: true planes, cylinders, cones and splines, exact volumes, STEP files other CAD
+  programs can go on with; the page stays responsive while it works, and only what changed is computed again
+- **Features**: extrude (blind, symmetric, through all, up to the next part, up to a face, second direction, start offset, draft, thin wall; new / add /
+  remove / intersect, with the choice of single regions), revolve, **sweep** (along edges, sketches or a curve in space, with twist), **loft** (upright ends,
+  closed, along a centre line), **thicken**, **fillet** (also variable), **chamfer** (equal, two distances, distance and angle), **hole** (standard sizes for metric
+  screws, counterbore, countersink, tapped), **shell**, **rib**, **draft**, **thread** (drawn or cut), boolean, move / rotate / copy, mirror, linear and circular
+  patterns and **patterns along a curve** of parts and of features (single copies can be left out), split by a plane, a face or a sketch, delete part, **import**
+- **Reference geometry**: planes in seven ways, **axes**, **points**, **helixes** and **curves in space** – through points, along edges, or a sketch dropped onto faces
+- **Direct editing** for imported parts: move a face, **replace** a face, delete a face (a fillet, a hole, a boss) and the part closes again
+- **Derived parts**: parts of another Part Studio of the model, which follow it
+- **Variables** in a table of their own, **configurations**: one Part Studio in many sizes – values, features on or off – as a table that can be pasted from a spreadsheet or
+  read from a CSV; assemblies and drawings choose the size they need, and all sizes are saved at once (STEP, 3MF, STL)
+- **Everything is picked in the view**: faces, edges, corners, axes, regions of sketches; the numbers have **handles** to pull, the preview shows
+  in colour what is added and what is taken away
+- **References by name**: a sketch on a face, a fillet, a mate or a dimension holds on to the named face or edge and follows it when the model
+  changes; what cannot be found any more says so instead of building something wrong
 - Every field takes **expressions with units**: `25`, `2.5 cm`, `1 in`, `#d / 8`, `sqrt(#a^2 + #b^2)`, `30 deg`
-- **Feature history**: edit (double-click), rename, suppress, reorder, delete, **rollback bar**, live preview while editing
-- **Undo / redo**, keyboard shortcuts like the CAD tools on the web – **?** shows them all
-- Geometry kernel **[Manifold](https://github.com/elalish/manifold)** (WebAssembly, robust booleans), view **[three.js](https://threejs.org)** – both copied into the project
+- **Feature history**: edit (double-click), rename, suppress, delete, **folders**, search, **rollback bar**, live preview while editing; reorder one or many by dragging – what would
+  break is shown before you let go –, and see what a feature is built on and what is built on it
+- **Undo / redo**, keyboard shortcuts like the CAD tools on the web – **?** shows them all; **Alt+C** finds every command, feature and part by name, **S** brings the tools that fit to the pointer
+- Meshes (STL files, figures, 3D generation) live beside exact parts, with **[Manifold](https://github.com/elalish/manifold)** as their kernel – it also takes over in browsers that
+  cannot run the exact one; view **[three.js](https://threejs.org)**; all of it copied into the project, no CDN
 
 **Picture to 3D model**
 - **Bild** in the toolbar – or paste a picture (Ctrl+V) or drop it on the view: a logo, an icon, a drawing or a photo with
@@ -101,34 +116,43 @@ checks it and decides who may see and change what.
 
 **Viewing, measuring, export**
 - **View cube** in the corner: turns with the view, a click on a face, edge or corner looks from there
-- **Section view**: the parts cut at Top / Front / Right or a plane feature, the place of the cut on a slider, either side;
+- **Choose faces, edges, corners, curves and parts** directly – with a box, too –, and the next tool starts with them; the right mouse button offers what
+  fits, **Select other** reaches what lies behind; a double click opens the feature that made the face
+- **Section view**: the parts cut at up to three planes or chosen flat faces, moved by an arrow in the view or a slider, either side;
   the cut faces are filled and hatched
+- **Named views** keep the camera, the section and what is hidden; look straight at a face, zoom to the selection, go back to the view before
+- **Display**: shaded with or without edges, hidden edges, lines only, see-through; perspective or parallel, a soft shadow on the ground
 - **View themes**: automatic, high contrast (thick black lines), dark, blueprint
 - **3D mouse** (SpaceMouse Compact / Wireless / Pro, SpaceNavigator …) straight through **WebHID** in Chrome and Edge – no driver or
   plug-in: turn, move and zoom with the cap, both buttons (isometric view, fit) and the view keys of the larger models; speed and
   "the cap moves the model / the camera" in its menu; allowed once, it is opened by itself after that
-- Parts: name, **colour**, hide, isolate; mass properties; measure distances
+- **Measure**: lengths, radii, areas, shortest, longest and perpendicular distances, angles of whatever is chosen, exact from the kernel, in the unit you like; a click copies a value
+- **Properties of parts**: 23 materials or your own, **mass, centre of mass, moments of inertia**, volume and surface; colour of the part or of **single faces**, transparency,
+  shine; hide, isolate
 - **Export: 3MF with part colours** (for slicers), STL, OBJ, PNG of the view, the Part Studio as JSON
 
 **Technical drawings**
-- **A drawing is a tab of its own** (+ at the tabs): it follows its Part Studio; dimensions put on **by hand** (two points, the kind by the
-  drag direction), **diameters**, **detail views** (Z 2 : 1), **centre marks**, views moved by dragging – and the quick dialog below
-- **Zeichnung / Drawing** in the toolbar: front view, top view below it, view from the left beside it (**first-angle
-  projection**, ISO / DIN), an **isometric view** and a **section A–A** (cut line with arrows in the top or front view,
-  hatched cut faces)
-- **Hidden edges** dashed, tangent edges thin, outlines of round faces; computed in the browser with a depth buffer
-- **Overall dimensions**, a **title block** (title, model, scale, date, units, drawn by, projection symbol)
-- Sheet **A4 – A1**, the largest standard scale that fits or a chosen one; download as **PDF** (to print), **SVG** and **DXF**
+- **A drawing is a tab of its own** (+ at the tabs) of a Part Studio or an assembly: views from the exact bodies – real lines, arcs and circles, hidden
+  edges dashed –, **first or third angle projection**, isometric and exploded views, at the largest standard scale that fits or one you choose
+- **Associative notes**: a dimension holds on to the edges and faces it was put on and is measured again when the part changes; if they are gone it
+  turns red and asks for a new place
+- **Dimensions** across, upright, along, in chains, from one base, as ordinates, diameters, radii, angles, **hole callouts** with depth and thread,
+  **tolerances** (plus/minus, limits, fits), geometric tolerances and datums, surface finish, centre marks and lines, leaders and texts
+- **Sections** full, half, stepped and offset, **details**, **broken views**, several **sheets** A4 – A0 with zones and title block
+- **Assemblies**: parts list and **balloons**
+- Download as **PDF** (vector), **SVG** and **DXF** (AutoCAD 2000); a flat face as **DXF at 1 : 1** for a laser or a water jet; and the quick dialog in the toolbar
 
 **Assemblies**
-- **An assembly is a tab of its own**: instances of the parts of the Part Studios, **mates** between connectors on faces (a flat face: its
-  middle; a round one: its axis) – **fastened, revolute, slider, cylindrical, planar** – with their values and **sliders** for what may move
-- Fixed and loose instances, **exploded view**, **interference check**, **bill of materials** (CSV), export of the assembled parts
+- **An assembly is a tab of its own**: instances of the parts of the Part Studios and of other assemblies (rigid or movable), with **mates** between
+  connectors that are found by themselves on faces, edges, corners and holes: fastened, revolute, slider, cylindrical, planar, ball, pin in slot, parallel, tangent
+- A **real solver**: closed loops (a four-bar linkage), **limits**, **relations** (gears, rack, screw), drag parts in the view and the mechanism moves
+- Groups, linear and circular patterns, **named positions**, an **exploded view** made of steps, **interference check**, **parts list** with material and mass
+  (CSV); mates follow their faces when a part changes
 
 **Exchange**
-- **STEP AP214 export** (solids with real flat faces and colours; read back by OpenCascade to check it), STL, OBJ, 3MF with colours
-- **Import of STEP, IGES and BREP** through OpenCascade (WebAssembly, in a worker, loaded only then) with the faces and colours of the file,
-  and of **STL** (faces found at sharp edges) – fillets, holes and booleans work on imported bodies like on own ones
+- **STEP export** with exact surfaces, names and colours, also of assemblies; STL, OBJ, 3MF with colours, finer than on the screen
+- **Import of STEP and BREP** as exact bodies, of **IGES** and **STL** as meshes with recognised faces – fillets, holes and booleans work on imported bodies
+  like on own ones
 
 **AI assistant**
 - Describe what to build or change ("a plate 80 × 40 × 6 with four holes of 6 mm") – the AI adds **features** you edit
@@ -151,9 +175,12 @@ checks it and decides who may see and change what.
 
 **Working together**
 - **Share** with people who have an account – *editor* or *viewer*, optionally by e-mail – or by **link** to view only
-- **Autosave** with revision protection (nothing is overwritten silently), changes of others appear by themselves
-- **Versions**: named states of the whole model, open read-only, restore
-- **Offline**: recently opened models stay available, changes wait on the device
+- **Autosave**; two people can work on the same tab: their changes are **merged feature by feature**, and only when both changed the same one you are asked;
+  undo takes back your own steps only
+- **History**: every saved change with who, when and what ("Depth 20 → 25"), look at it, bring it back; **versions**: named states of the whole model,
+  **compared** with each other, restored
+- **Trash** for 30 days
+- **Offline**: recently opened models stay available, changes wait on the device and are merged when the network is back
 
 **Interface**
 - English and German, light and dark, **PWA** (installable, iOS safe areas), the feature list becomes a drawer on a phone
@@ -177,10 +204,11 @@ fully defined – the lines turn black and the sketch box says so. Free geometry
 
 ### Conflicts at a glance
 
-![A redundant distance in red, listed in the sketch box with a delete button](docs/images/sketch-conflict.png)
+![A contradicting length in red; the sketch box names what cannot hold together and offers ways out](docs/images/sketch-conflict.png)
 
-A distance that contradicts the length of the same side turns red and is listed in the sketch box with a delete button.
-It is not applied, so the rest of the sketch keeps its shape. The feature tree flags the sketch with a warning.
+A length that contradicts another one turns red. The sketch box names everything that cannot hold together and offers ways
+out with one click: change the value, only show it, or delete one of them. Until then it is not applied, so the sketch keeps
+its shape, and the feature list flags it.
 
 ### Picture to 3D model
 
@@ -188,23 +216,23 @@ It is not applied, so the rest of the sketch keeps its shape. The feature tree f
 |---|---|
 | ![The picture editor: recognised circles and rectangles, the colours of the picture, base plate settings](docs/images/image-editor.png) | ![The result: a base plate and one coloured part per colour](docs/images/image-model.png) |
 
-An SVG badge: the circles and the square are recognised as such (green outlines), the triangle becomes three lines. Each
-colour is a part in its colour on a base plate in the outline of the motif; the yellow triangle stands 2 mm high.
+An SVG badge: the circles and the square are recognised as such (green outlines), the triangle keeps straight edges. Each
+colour is a part in its colour on a base plate in the outline of the motif.
 
 ### The AI rebuilds a logo
 
 ![The AI panel with an attached SVG logo and the resulting coloured sign](docs/images/ai-attachment.png)
 
-An SVG logo and a picture attached in the AI panel; the answer is a 60 mm sign with the raised circle and square – in
-the colours of the logo, as nine features that can be edited or undone in one step.
+An SVG logo attached in the AI panel; the answer is a 60 mm sign with the raised circle and square – in the colours of the
+logo, as ten features that can be edited or undone in one step.
 
 ### Fillets and chamfers
 
 ![The fillet dialog with four picked corner edges and the rounded preview](docs/images/fillet.png)
 
-A bearing block: the four corners are picked (orange) and rounded with 6 mm, the boss meets the plate with a 2.5 mm fillet
-(an inner edge, so material is added) and has a 1.5 mm chamfer. When a dimension changes, the edges are found again by the
-names of their faces – the fillets stay where they belong.
+A bearing block: the four corners are picked (orange) and rounded with 10 mm; further down the list the boss meets the plate
+with a 6 mm fillet (an inner edge, so material is added) and gets a 1.5 mm chamfer. When a dimension changes, the edges are
+found again by the names of their faces – the fillets stay where they belong.
 
 ### Section view and the section in a sketch
 
@@ -216,25 +244,29 @@ names of their faces – the fillets stay where they belong.
 
 | The dialog | The sheet (PDF / SVG / DXF) |
 |---|---|
-| ![The drawing dialog: sheet, scale, views, section, hidden edges, dimensions](docs/images/drawing.png) | ![A3 at 1 : 1 with front, top and side view, section A–A, isometric view and title block](docs/images/drawing-sheet.png) |
+| ![The drawing dialog: sheet, scale, views, section, hidden edges, dimensions](docs/images/drawing.png) | ![A3 at 1 : 1 with a top view, section A–A, a detail, an isometric view and the title block](docs/images/drawing-sheet.png) |
 
 ### Sketch tools and dimensions like OnShape
 
-| Spline, ellipse, slot, tangent arc, text, trim, offset, fillet | Dimensions: across / upright / direct by the drag direction, driven (grey), arc length |
+| Spline, ellipse, slot, polygon, circular pattern, text, offset | Dimensions: across / upright / direct by the drag direction, driven (grey), arc length |
 |---|---|
-| ![A sketch with a slot, a tangent arc, a spline, an ellipse, the text "Mat", a trimmed line and an offset with a rounded corner](docs/images/sketch-tools.png) | ![A horizontal, a vertical and a driven distance between two corners, the length of an arc](docs/images/sketch-dimensions.png) |
+| ![A sketch with a slot, a spline, an ellipse, a hexagon, a ring of circles, the text "MatShape" and an offset outline](docs/images/sketch-tools.png) | ![A horizontal, a vertical and a driven distance between two corners, the length of an arc](docs/images/sketch-dimensions.png) |
 
-### Hole and shell, drawing tab, assembly
+### Shell, drawing tab, assembly
 
-| Shell with two counterbored holes | A drawing tab with a dimension, a diameter and a detail view | An assembly: a pin fastened on a plate |
+| Shell: the holes keep a wall | A drawing tab with diameters, a section and a detail view | An assembly: a shaft coupling |
 |---|---|---|
-| ![A box hollowed out and open at the top; the holes keep a wall](docs/images/shell-hole.png) | ![A drawing tab: the settings on the left, the sheet with views, centre marks, Ø6 and detail Z (2 : 1)](docs/images/drawing-tab.png) | ![An assembly tab: two instances, a fastened mate with its values](docs/images/assembly.png) |
+| ![A box hollowed out and open at the top; the holes keep a wall](docs/images/shell-hole.png) | ![A drawing tab: the settings on the left, the sheet with views, diameters, section A–A and detail Z (2 : 1)](docs/images/drawing-tab.png) | ![An assembly tab: two flanges, a shaft and a bolt, their mates with values, the ring of bolts as a pattern](docs/images/assembly.png) |
+
+| Exploded in steps | Configurations: one flange in four sizes |
+|---|---|
+| ![The same coupling pulled apart: flanges, shaft and bolts](docs/images/assembly-exploded.png) | ![The table of configurations: diameter, bore, number of bolts, features on and off](docs/images/configurations.png) |
 
 ### Feature dialog with live preview
 
 | Sketch | Circular pattern |
 |---|---|
-| ![A sketch on the front plane](docs/images/sketch.png) | ![The dialog of the circular pattern](docs/images/feature-dialog.png) |
+| ![A sketch with its regions](docs/images/sketch.png) | ![The dialog of the circular pattern](docs/images/feature-dialog.png) |
 
 Every feature has a small dialog; the model updates while you type.
 
@@ -242,11 +274,15 @@ Every feature has a small dialog; the model updates while you type.
 
 | Measure | Dark |
 |---|---|
-| ![A measured distance](docs/images/measure.png) | ![The editor in the dark theme](docs/images/studio-dark.png) |
+| ![Two parallel faces: shortest and perpendicular distance, area](docs/images/measure.png) | ![The editor in the dark theme](docs/images/studio-dark.png) |
+
+| Material, mass and inertia | Every command by its name (Alt+C) |
+|---|---|
+| ![The properties of a part: material, density, mass, centre of mass, moments of inertia](docs/images/properties.png) | ![The search: tools, features and commands that match "fil"](docs/images/command-search.png) |
 
 | Models in folders | Inside a folder | Versions |
 |---|---|---|
-| ![The models with thumbnails, two folders above them](docs/images/models.png) | ![The folder Vorrichtungen: a folder and a model in it, the path above](docs/images/folders.png) | ![The versions of a model](docs/images/versions.png) |
+| ![The models with thumbnails, two folders above them](docs/images/models.png) | ![A folder with two models, the path above](docs/images/folders.png) | ![The versions of a model](docs/images/versions.png) |
 
 | Revolve | Viewed through a link |
 |---|---|
@@ -254,7 +290,7 @@ Every feature has a small dialog; the model updates while you type.
 
 | AI assistant | AI profile (free models only) |
 |---|---|
-| ![The AI built a plate with holes and repaired it itself](docs/images/ai-assistant.png) | ![An OpenRouter profile with the free models loaded](docs/images/ai-profile.png) |
+| ![The AI built a mounting plate with four holes from one sentence](docs/images/ai-assistant.png) | ![A profile with the free models of the provider loaded](docs/images/ai-profile.png) |
 
 | Phone | | |
 |---|---|---|
@@ -372,8 +408,8 @@ without knowing it beforehand.
 **What MatShape uses:** the sign-in through MatIdentity (`identity.oidc`, through the `MATIDENTITY_*` variables) and the e-mail through MatSMTP
 (`mail.smtp`, through the `MATSMTP_*` variables), both optional. MatShape depends on no other app and runs the same without Mattiverse.
 
-**What MatShape adds to a home screen** (Mattiverse's, for example): the icon *MatShape* (`/Documents`) with the quick actions *New document*
-(`/Documents/Edit`), *All documents* and *Shared with me*, and two widgets for administrators: *Documents* (documents, shared, with a link, changed in
+**What MatShape adds to a home screen** (Mattiverse's, for example): the icon *MatShape* (`/Models`) with the quick actions *New model*
+(`/Models/Edit`), *All models* and *Shared with me*, and two widgets for administrators: *Models* (models, shared, with a link, changed in
 7 days) and *Active users*.
 
 **Connections:** *Administration → Connections* (`/Admin/Connections`, administrators only) shows what MatShape uses, where it comes from (the variables or
@@ -388,7 +424,7 @@ not connected) and what it adds to a home screen; `GET /api/connections` answers
 | `GET /api/connections` | key or token | the connections: what MatShape uses and adds to a home screen |
 | `POST /api/actions/cleanUp` | key or token | removes ended sessions and models deleted more than 30 days ago |
 
-The other actions are links (*Open* `/Documents`, *Users* `/Admin/Users`, *Connections* `/Admin/Connections`, *System* `/Admin/System`).
+The other actions are links (*Open* `/Models`, *Users* `/Admin/Users`, *Connections* `/Admin/Connections`, *System* `/Admin/System`).
 
 **Sign-in through MatIdentity** is on when `MATIDENTITY_AUTHORITY` is set: OpenID Connect with PKCE, back-channel logout
 at `/signout-backchannel`; the local form stays at `/Account/Login?local=1`. **E-mail through MatSMTP** is on with
@@ -411,7 +447,9 @@ at `/signout-backchannel`; the local form stays at `/Account/Login?local=1`. **E
 | M9 | **Hole, shell, rib, sweep, loft, draft, thread**; **drawings as tabs** (dimensions by hand, details, centre marks); **assemblies** with mates, BOM, interference | ✅ |
 | M10 | **STEP export**, **STEP / IGES / BREP / STL import** (OpenCascade in a worker with a Content-Security-Policy of its own) | ✅ |
 | M11 | **Models** (were "documents"; old addresses lead to the new ones) in **folders** of their own per person; **3D mouse** (WebHID); AI: **level of detail**, **deleting**, **overlap repair** | ✅ |
-| next | Surfaces, sheet metal, configurations, real-time collaboration, more mates (gear, rack, limits) | open |
+| M12 | **Exact kernel** (OpenCascade in a worker), references that follow the model, new sketch solver and tools, associative drawings, assembly solver, merging, history | ✅ |
+| M13 | **Configurations** and tables of variables, **properties of parts** (mass, inertia, colours of faces), folders in the feature list, **command search**, named views, **axes, points, curves in space**, derived parts, patterns along a curve | ✅ |
+| next | see [docs/ROADMAP.md](docs/ROADMAP.md) | open |
 
 ## Development
 
@@ -424,9 +462,10 @@ With `MATSHAPE_TEST_DB` set (e.g. `Host=localhost;Port=3941;Username=matshape;Pa
 the local stack runs), the database tests run too – each creates, migrates and drops a database of its own. A test checks
 that every text key of the server and the editor exists in English and German.
 
-The real tests are end to end in a browser (Playwright's own headless shell): register, sketch with the mouse,
-constraints and dimensions, extrude, undo, offline, the link as a guest, a phone, dark mode. The geometry can also be
-tested in Node: import `wwwroot/js/cad/model.js` with a Manifold kernel and call `regenerate(kernel, content, 'mm')`.
+The editor is tested in Node without any package: `node --test "tests/js/*.test.mjs" "tests/geometry/*.test.mjs"` (solvers, merging,
+saving, drawings, picking, and every feature with the real kernels against exact volumes). On top of that the app is tried end to
+end in a browser (Playwright's own headless shell): register, sketch with the mouse, constraints and dimensions, extrude, undo,
+offline, the link as a guest, a phone, dark mode.
 
 Migrations: `dotnet ef migrations add <Name> -p src/MatShape -o Data/Migrations` (applied at start-up).
 Texts: `src/MatShape/Resources/Texts/*.json` (`{"en": …, "de": …}`). More on the architecture in [CLAUDE.md](CLAUDE.md).
@@ -435,14 +474,14 @@ Texts: `src/MatShape/Resources/Texts/*.json` (`{"en": …, "de": …}`). More on
 
 - **ASP.NET Core 10** (Razor Pages + minimal API), **EF Core** with **PostgreSQL** (the history of a Part Studio is `jsonb`)
 - Business logic in static classes with a permission check in every function; a model you may not see answers 404
-- The editor is **plain JavaScript** (ES modules, no build step): `model.js` runs the features with Manifold,
-  `sketchsolve.js` solves the sketches, `sketcher.js` is the sketch editor, `viewport.js` the three.js view,
-  `blend.js` builds fillets and chamfers, `solids.js` hole / shell / sweep / loft / draft / thread, `sketchtools.js` trim / offset /
-  mirror, `drawing.js` + `drawingeditor.js` the drawings, `assembly.js` the assemblies, `step.js` STEP and STL
+- The editor is **plain JavaScript** (ES modules, no build step); the geometry runs in a **Web Worker** (`js/cad/kernel/`) that keeps the result of every
+  feature, so a change only computes what comes after it. The map of the modules is in [CLAUDE.md](CLAUDE.md)
 - The server never runs geometry: it stores and validates the feature list and saves with a revision check in the
   UPDATE itself (no lost update)
-- CSP without inline script or style (`'wasm-unsafe-eval'` for the kernel only; the STEP reader in its worker under `/lib/occt` alone may
-  evaluate script), antiforgery header on every change
+- CSP without inline script or style (`'wasm-unsafe-eval'` for the kernels only; the two OpenCascade workers alone may evaluate script),
+  antiforgery header on every change
+- Libraries: OpenCascade through [occt-wasm](https://github.com/andymai/occt-wasm) and occt-import-js (LGPL 2.1), Manifold (Apache 2.0), three.js (MIT) – unchanged
+  copies under `wwwroot/lib` with their licences
 
 ## Branches & versioning
 

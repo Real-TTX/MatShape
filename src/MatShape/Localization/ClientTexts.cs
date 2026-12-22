@@ -28,10 +28,14 @@ public static class ClientTexts
         return new HtmlString(html.ToString());
     }
 
-    public static IHtmlContent Script()
+    /// <summary>The groups the scripts outside of the editor read (wwwroot/js/*.js): the sign in the top bar, signing out, the models of an AI profile, an editor that did not load.</summary>
+    private static readonly string[] PageGroups = ["Js.Offline.", "Js.SignOut.", "Js.Ai.", "Js.Save.", "Js.Studio.Fail."];
+
+    /// <summary>The texts as a block of the page: all of them for the editor, for every other page only the groups its scripts read – the editor has far more text than such a page itself.</summary>
+    public static IHtmlContent Script(bool editor = false)
     {
         var language = Languages.Current;
-        var texts = TextCatalog.Entries.Where(e => e.Key.StartsWith("Js.", StringComparison.Ordinal))
+        var texts = TextCatalog.Entries.Where(e => e.Key.StartsWith("Js.", StringComparison.Ordinal) && (editor || PageGroups.Any(g => e.Key.StartsWith(g, StringComparison.Ordinal))))
             .ToDictionary(e => e.Key, e => TextCatalog.Find(e.Key, language) ?? e.Key, StringComparer.Ordinal);
 
         // "<" is written as < by the serializer, so the block cannot close itself.

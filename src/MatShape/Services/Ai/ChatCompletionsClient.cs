@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using MatShape.Localization;
 
 namespace MatShape.Services.Ai;
 
@@ -20,7 +21,7 @@ public static class ChatCompletionsClient
     public static async Task<AiResponse> CompleteAsync(HttpClient client, string baseUrl, string apiKey, string model, AiRequest req,
         int maxCompletionTokens, Action<string>? warn = null, CancellationToken ct = default, int timeoutSeconds = 280)
     {
-        if (req.Messages is null || req.Messages.Count == 0) return new AiResponse { Ok = false, Error = "Leere KI-Anfrage." };
+        if (req.Messages is null || req.Messages.Count == 0) return new AiResponse { Ok = false, Error = Text.T("Ai.Call.Empty") };
         baseUrl = (string.IsNullOrWhiteSpace(baseUrl) ? DefaultBaseUrl : baseUrl).Trim().TrimEnd('/');
         // Generous by default: a reasoning model spends the budget on thinking first and otherwise answers with nothing.
         var maxTokens = Math.Clamp(req.MaxTokens ?? maxCompletionTokens, 16, maxCompletionTokens);
@@ -104,7 +105,7 @@ public static class ChatCompletionsClient
                         if (useAttachments && (lower.Contains("image") || lower.Contains("file") || lower.Contains("variant") || lower.Contains("content")))
                         {
                             useAttachments = false;
-                            note = "Dieses Modell kann angehängte Bilder und PDFs nicht lesen – sie wurden weggelassen.";
+                            note = Text.T("Ai.Call.NoFiles");
                             continue;
                         }
                     }
@@ -112,7 +113,7 @@ public static class ChatCompletionsClient
                     return new AiResponse
                     {
                         Ok = false, Model = model,
-                        Error = status == 401 ? "Der API-Schlüssel wurde abgelehnt (HTTP 401)." : $"Anbieter-Fehler {status}: {why}",
+                        Error = status == 401 ? Text.T("Ai.Call.Key") : Text.T("Ai.Call.Provider", status, why),
                     };
                 }
 
@@ -129,7 +130,7 @@ public static class ChatCompletionsClient
                 }
                 return Finish(text, prompt, completion, finish, model, note);
             }
-            return new AiResponse { Ok = false, Error = "Der KI-Anbieter hat die Anfrage wiederholt abgelehnt.", Model = model };
+            return new AiResponse { Ok = false, Error = Text.T("Ai.Call.Refused"), Model = model };
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
@@ -137,7 +138,7 @@ public static class ChatCompletionsClient
             return new AiResponse
             {
                 Ok = false, Model = model,
-                Error = ex is TaskCanceledException ? "Die KI hat nicht rechtzeitig geantwortet." : $"KI-Aufruf fehlgeschlagen: {ex.Message}",
+                Error = ex is TaskCanceledException ? Text.T("Ai.Call.Timeout") : Text.T("Ai.Failed", ex.Message),
             };
         }
     }
@@ -150,11 +151,11 @@ public static class ChatCompletionsClient
             {
                 Ok = false, PromptTokens = prompt, CompletionTokens = completion, Model = model,
                 Error = finish == "length"
-                    ? "Die KI hat ihr Längenlimit erreicht, bevor sie antworten konnte (bei Denk-Modellen zählt das Nachdenken mit)."
-                    : "Die KI hat eine leere Antwort geliefert.",
+                    ? Text.T("Ai.Call.NoRoom")
+                    : Text.T("Ai.Call.Nothing"),
             };
         if (finish == "length")
-            note = (note is null ? "" : note + " ") + "Die Antwort wurde am Längenlimit abgeschnitten.";
+            note = (note is null ? "" : note + " ") + Text.T("Ai.Call.Cut");
         return new AiResponse { Ok = true, Text = text, PromptTokens = prompt, CompletionTokens = completion, Model = model, Note = note };
     }
 
@@ -188,7 +189,7 @@ public static class ChatCompletionsClient
                 if (root.ValueKind != JsonValueKind.Object) continue;
                 if (root.TryGetProperty("error", out var error) && error.ValueKind is JsonValueKind.Object or JsonValueKind.String)
                 {
-                    failure = "Anbieter-Fehler: " + (error.ValueKind == JsonValueKind.Object && error.TryGetProperty("message", out var m) && m.ValueKind == JsonValueKind.String ? m.GetString() : error.ValueKind == JsonValueKind.String ? error.GetString() : "unbekannt");
+                    failure = Text.T("Ai.Call.ProviderSays", (error.ValueKind == JsonValueKind.Object && error.TryGetProperty("message", out var m) && m.ValueKind == JsonValueKind.String ? m.GetString() : error.ValueKind == JsonValueKind.String ? error.GetString() : null) ?? Text.T("Ai.Call.Unknown"));
                     break;
                 }
 
@@ -216,7 +217,7 @@ public static class ChatCompletionsClient
             }
         }
 
-        if (failure is null && !done && finish is null) failure = "Die Antwort der KI wurde unterbrochen.";
+        if (failure is null && !done && finish is null) failure = Text.T("Ai.Call.Broken");
         return new Streamed(text.ToString(), prompt, completion, finish, failure);
     }
 
@@ -237,10 +238,10 @@ public static class ChatCompletionsClient
             using var resp = await client.SendAsync(req, ct);
             var raw = await resp.Content.ReadAsStringAsync(ct);
             if (!resp.IsSuccessStatusCode)
-                return (null, (int)resp.StatusCode == 401 ? "Der API-Schlüssel wurde abgelehnt (HTTP 401)." : $"Anbieter-Fehler {(int)resp.StatusCode}: {ProviderError(raw)}");
+                return (null, (int)resp.StatusCode == 401 ? Text.T("Ai.Call.Key") : Text.T("Ai.Call.Provider", (int)resp.StatusCode, ProviderError(raw)));
             using var doc = JsonDocument.Parse(raw);
             if (!doc.RootElement.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Array)
-                return (null, "Der Anbieter hat keine Modellliste geliefert.");
+                return (null, Text.T("Ai.Call.NoModels"));
             var list = new List<ModelInfo>();
             foreach (var m in data.EnumerateArray())
             {
@@ -256,7 +257,7 @@ public static class ChatCompletionsClient
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
-            return (null, ex is TaskCanceledException ? "Der Anbieter hat nicht rechtzeitig geantwortet." : $"Modellliste nicht abrufbar: {ex.Message}");
+            return (null, ex is TaskCanceledException ? Text.T("Ai.Call.Timeout") : Text.T("Ai.Call.ModelsFailed", ex.Message));
         }
 
         static bool IsZero(JsonElement pricing, string name) =>
@@ -283,7 +284,7 @@ public static class ChatCompletionsClient
             if (!withAttachments)
             {
                 var names = string.Join(", ", files.Select(f => f.Name));
-                arr.Add(new JsonObject { ["role"] = role, ["content"] = (m.Content ?? "") + $"\n\n[Angehängt, für dieses Modell nicht lesbar: {names}]" });
+                arr.Add(new JsonObject { ["role"] = role, ["content"] = (m.Content ?? "") + $"\n\n[Attached, but this model cannot read it: {names}]" });
                 continue;
             }
             var parts = new JsonArray { new JsonObject { ["type"] = "text", ["text"] = m.Content ?? "" } };
@@ -311,7 +312,7 @@ public static class ChatCompletionsClient
         return sb.ToString();
     }
 
-    private static string Trunc(string s) => s.Length > 600 ? s[..600] : s;
+    private static string Trunc(string s) => Text.Cut(s, 600);
 
     private static string ProviderError(string raw)
     {

@@ -4,8 +4,8 @@
    The meshes are kept in a small cache (a figure takes a second to compute; the history runs again after every change). No DOM: model.js and the tests in Node use it. */
 
 export const BLOCKS = ['sphere', 'ellipsoid', 'capsule', 'box', 'cylinder', 'torus', 'cone'];
-export const MAX_BLOCKS = 400;
-export const MAX_GROUPS = 32;
+const MAX_BLOCKS = 400;
+const MAX_GROUPS = 32;
 const CELLS = { rough: 70, normal: 110, fine: 170 };
 
 const num = (v, d = 0) => (Number.isFinite(Number(v)) ? Number(v) : d);

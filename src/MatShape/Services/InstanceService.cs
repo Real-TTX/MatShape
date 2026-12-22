@@ -1,6 +1,7 @@
 using MatPlatform;
 using MatShape.Data;
 using MatShape.Localization;
+using MatShape.Services.Models;
 using Microsoft.EntityFrameworkCore;
 
 namespace MatShape.Services;
@@ -17,8 +18,8 @@ public sealed record InstanceSnapshot(
     int ChangedLast7Days,
     DateTime? LastActivityUtc);
 
-/// <summary>What the housekeeping removed.</summary>
-public sealed record CleanUpResult(int Sessions, int Models);
+/// <summary>What the housekeeping removed: sessions, deleted models, and steps of the history that were joined to one a day.</summary>
+public sealed record CleanUpResult(int Sessions, int Models, int Steps);
 
 /// <summary>
 /// The installation as a whole: its numbers, the few settings of the system (registration, public address), the state of the database and the housekeeping.
@@ -97,6 +98,11 @@ public sealed class InstanceService(AppDbContext db, AccountService accounts, Ma
             {
                 return Text.T("System.PublicUrl.Invalid");
             }
+
+            if (url?.Length > 300)
+            {
+                return Text.T("Common.TooLong", 300);
+            }
         }
 
         var s = await accounts.SettingsAsync();
@@ -123,16 +129,22 @@ public sealed class InstanceService(AppDbContext db, AccountService accounts, Ma
 
     public static bool IsPublicUrl(string url) => Uri.TryCreate(url, UriKind.Absolute, out var uri) && uri.Scheme is "http" or "https";
 
-    /// <summary>The housekeeping: ended and old sessions go, and a model or Part Studio that was deleted more than 30 days ago is removed for good.</summary>
+    /// <summary>
+    /// The housekeeping: ended and old sessions go, a model or Part Studio that was deleted more than 30 days ago is removed for good, the history of the models is thinned out, and a run of
+    /// the AI that never came to an end (the app was stopped in between) no longer counts as running.
+    /// </summary>
     public async Task<CleanUpResult> CleanUpAsync(CancellationToken ct = default)
     {
         var now = DateTime.UtcNow;
-        var limit = now.AddDays(-30);
+        var limit = now.AddDays(-ModelService.TrashDays);
         var sessions = await db.Sessions.Where(s => s.IsRevoked || s.ExpiresDate < now.AddDays(-1)).ExecuteDeleteAsync(ct);
         await db.PartStudios.IgnoreQueryFilters().Where(s => s.UpdateState == SoftEntity.Deleted && s.UpdateDate < limit).ExecuteDeleteAsync(ct);
-        var models = await db.Models.IgnoreQueryFilters().Where(d => d.UpdateState == SoftEntity.Deleted && d.UpdateDate < limit).ExecuteDeleteAsync(ct);
+        var models = await ModelService.RemoveForGoodAsync(db, db.Models.IgnoreQueryFilters().Where(d => d.UpdateState == SoftEntity.Deleted && d.UpdateDate < limit), ct);
+        var steps = await HistoryService.ThinOutAsync(db, now, ct);
         // the runs of the AI (with what was sent) are kept for half a year, for the costs and for questions
         await db.AiRuns.Where(r => r.StartDate < now.AddDays(-180)).ExecuteDeleteAsync(ct);
-        return new CleanUpResult(sessions, models);
+        await db.AiRuns.Where(r => r.Status == AiRunStatus.Running && r.StartDate < now.AddDays(-1))
+            .ExecuteUpdateAsync(s => s.SetProperty(r => r.Status, AiRunStatus.Error).SetProperty(r => r.EndDate, now).SetProperty(r => r.Error, Text.T("Ai.NeverEnded")), ct);
+        return new CleanUpResult(sessions, models, steps);
     }
 }

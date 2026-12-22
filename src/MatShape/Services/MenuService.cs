@@ -11,6 +11,9 @@ public sealed class MenuModel
     public int Mine { get; init; }
 
     public int Shared { get; init; }
+
+    /// <summary>The deleted models that can still be brought back; the menu shows the trash only when there are some.</summary>
+    public int Trash { get; init; }
 }
 
 /// <summary>One menu of the switcher at the foot of the menu.</summary>
@@ -63,6 +66,7 @@ public sealed class MenuService(AppDbContext db, CurrentUser me)
             Recent = await ModelService.RecentAsync(db, userId, 6),
             Mine = mine,
             Shared = shared,
+            Trash = await ModelService.TrashCountAsync(db, userId),
         };
         return _model;
     }

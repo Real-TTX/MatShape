@@ -32,12 +32,12 @@
 
   "Account.Register.Title": { "en": "Register", "de": "Registrieren" },
   "Account.Register.Heading": { "en": "Create an account", "de": "Konto erstellen" },
-  "Account.Register.Intro": { "en": "An account for your tasks, projects and teams.", "de": "Ein Konto für deine Aufgaben, Projekte und Teams." },
+  "Account.Register.Intro": { "en": "An account for your models and the ones shared with you.", "de": "Ein Konto für deine Modelle und die, die mit dir geteilt werden." },
   "Account.Register.Setup": { "en": "Set up MatShape", "de": "MatShape einrichten" },
   "Account.Register.SetupIntro": { "en": "The first account is the administrator of this installation.", "de": "Das erste Konto ist der Administrator dieser Installation." },
   "Account.Register.Closed": { "en": "Registration is closed. An administrator can create an account for you.", "de": "Die Registrierung ist geschlossen. Ein Administrator kann dir ein Konto anlegen." },
   "Account.Register.ToLogin": { "en": "To the sign-in", "de": "Zur Anmeldung" },
   "Account.Register.Submit": { "en": "Create account", "de": "Konto erstellen" },
   "Account.Register.HaveAccount": { "en": "Already have an account?", "de": "Schon ein Konto?" },
-  "Account.Register.Welcome": { "en": "Welcome to MatShape! Try the quick add: “Buy milk tomorrow 5pm p1”.", "de": "Willkommen bei MatShape! Probiere die Schnelleingabe: „Milch kaufen morgen 17 Uhr p1“." }
+  "Account.Register.Welcome": { "en": "Welcome to MatShape! Create your first model and start with a sketch.", "de": "Willkommen bei MatShape! Lege dein erstes Modell an und beginne mit einer Skizze." }
 }

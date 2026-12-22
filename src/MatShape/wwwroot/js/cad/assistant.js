@@ -7,8 +7,8 @@ import { el, icon, request, t, toast } from './util.js';
 
 export class Assistant {
   /**
-   * host: { studioId(), content(), apply(content) -> before, statusOf(ids) -> [{id, name, message}], overlaps() -> [{a, b, aName, bName, volume}], undo(before) -> bool,
-   *         fit(), busy(on) }
+   * host: { studioId(), leave() -> bool (nothing is open any more), content(), apply(content) -> what was done (null: it could not be), statusOf(ids) -> [{id, name, message}],
+   *         overlaps() -> [{a, b, aName, bName, volume}], undo([what was done]) -> bool, fit(), busy(on) }
    */
   constructor(panel, host) {
     this.panel = panel;
@@ -50,8 +50,8 @@ export class Assistant {
   }
 
   /** The overlaps that are new or grew since the start of a request (the person's own stay theirs). */
-  newOverlaps(baseline) {
-    return (this.host.overlaps?.() || []).filter(o => {
+  async newOverlaps(baseline) {
+    return (await this.host.overlaps?.() || []).filter(o => {
       const before = baseline.get(o.a + '|' + o.b);
       return before === undefined || o.volume > before * 1.5 + 0.01;
     });
@@ -108,6 +108,8 @@ export class Assistant {
   async submit() {
     const prompt = this.input.value.trim();
     if ((!prompt && !this.files.length) || this.running) return;
+    // what an open sketch or dialog holds belongs to the model the AI is asked about
+    if (!await this.host.leave() || this.running) return;
     const files = this.files;
     this.files = [];
     this.renderFiles();
@@ -118,7 +120,12 @@ export class Assistant {
     this.send.disabled = true;
     this.host.busy(true);
     try {
-      await this.run(prompt, files.flatMap(f => f.parts));
+      if (!await this.run(prompt, files.flatMap(f => f.parts))) {
+        // nothing came of it: what was written and attached is there for another try
+        if (!this.input.value.trim()) this.input.value = prompt;
+        this.files = [...files, ...this.files].slice(0, MAX_FILES);
+        this.renderFiles();
+      }
     } finally {
       this.running = false;
       this.send.disabled = false;
@@ -127,14 +134,15 @@ export class Assistant {
     }
   }
 
-  async run(prompt, attachments = []) {
-    let before = null;
+  /** Asks, applies the answer and lets it be repaired. False when nothing was applied. */
+  async run(prompt, attachments) {
+    const done = [];
     let errors = null;
     let overlaps = null;
     let tokens = 0;
     let changed = [];
     let removed = [];
-    const baseline = new Map((this.host.overlaps?.() || []).map(o => [o.a + '|' + o.b, o.volume]));
+    const baseline = new Map((await this.host.overlaps?.() || []).map(o => [o.a + '|' + o.b, o.volume]));
     const detail = this.detail?.value || 'normal';
     for (let round = 0; ; round++) {
       const busy = this.thinking(t(round ? 'Ai.Repairing' : 'Ai.Thinking'));
@@ -148,17 +156,19 @@ export class Assistant {
         const body = error.body || {};
         const settings = body.settingsUrl ? el('a', { class: 'ms-ai__link', href: body.settingsUrl }, icon('settings'), el('span', null, t('Ai.Settings'))) : null;
         this.line('error', body.error || t(error.status ? 'Ai.Failed' : 'Ai.Offline'), settings);
-        return;
+        return done.length > 0;
       }
 
       busy.remove();
       tokens += answer.tokens || 0;
-      const applied = this.host.apply(answer.content);
-      if (before === null) before = applied;
+      const applied = await this.host.apply(answer.content);
+      // the tab is gone, or the person does not want to leave what they are doing
+      if (!applied) { this.line('error', t('Ai.NotApplied')); return done.length > 0; }
+      done.push(applied);
       removed = [...new Set([...removed, ...(answer.removed || [])])];
       changed = [...new Set([...changed, ...(answer.changed || [])])].filter(id => !removed.includes(id));
       const broken = this.host.statusOf(answer.changed || []);
-      const overlapping = this.newOverlaps(baseline);
+      const overlapping = await this.newOverlaps(baseline);
       if ((broken.length || overlapping.length) && round < (answer.repairRounds ?? 0)) {
         if (answer.message) this.line('ai', answer.message);
         errors = broken;
@@ -178,11 +188,11 @@ export class Assistant {
       const item = this.line('ai', answer.message || t('Ai.Done'), meta);
       if (broken.length) item.append(el('p', { class: 'ms-ai__warn' }, icon('alert'), ' ', t('Ai.StillBroken', broken.map(b => b.name || b.id).join(', '))));
       if (overlapping.length) item.append(el('p', { class: 'ms-ai__warn' }, icon('alert'), ' ', t('Ai.StillOverlapping', overlapping.map(o => o.aName + ' × ' + o.bName).join(', '))));
-      undo?.addEventListener('click', () => {
-        if (this.host.undo(before)) { undo.disabled = true; undo.querySelector('span').textContent = t('Ai.Undone'); }
+      undo?.addEventListener('click', async () => {
+        if (await this.host.undo(done)) { undo.disabled = true; undo.querySelector('span').textContent = t('Ai.Undone'); }
         else toast(t('Ai.CannotUndo'), 'warning');
       });
-      return;
+      return true;
     }
   }
 }

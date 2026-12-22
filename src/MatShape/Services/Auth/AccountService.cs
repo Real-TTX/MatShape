@@ -68,14 +68,18 @@ public sealed class AccountService(AppDbContext db, PasswordService passwords)
         var user = new User
         {
             Email = email,
-            DisplayName = string.IsNullOrWhiteSpace(displayName) ? email.Split('@')[0] : displayName.Trim(),
+            DisplayName = Text.Cut(string.IsNullOrWhiteSpace(displayName) ? email.Split('@')[0] : displayName.Trim(), 120),
             PasswordHash = passwords.Hash(password),
             Role = role ?? (first ? UserRole.Admin : UserRole.User),
             TimeZone = Dates.IsZone(timeZone) ? timeZone! : "Europe/Berlin",
             Language = Languages.Normalize(language),
         };
         db.Users.Add(user);
-        await db.SaveChangesAsync();
+        if (!await db.SaveOnceAsync())
+        {
+            return (null, new FieldError("Email", Text.T("Account.Email.Taken")));
+        }
+
         await ProvisionAsync(user);
         return (user, null);
     }

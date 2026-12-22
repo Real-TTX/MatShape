@@ -65,7 +65,18 @@ public static class AiAdmin
     public static bool HasSecret(AiContext c, AiProfile p)
         => c.Services.GetRequiredService<AiSecretStore>().Has(p.SecretToken, p.Provider == AiProvider.ChatGpt ? AiSecretStore.ChatGpt : AiSecretStore.ApiKey);
 
-    /// <summary>Creates or changes a profile. The errors name the field of the form. The first profile is active at once.</summary>
+    /// <summary>
+    /// Whether two addresses are the same server. A stored key only ever goes to the server it was typed for: otherwise anybody who gets hold of the page of an administrator could enter an
+    /// address of their own and have the key sent there, although no page shows it.
+    /// </summary>
+    internal static bool SameServer(string? a, string? b)
+        => Uri.TryCreate(a?.Trim(), UriKind.Absolute, out var x) && Uri.TryCreate(b?.Trim(), UriKind.Absolute, out var y)
+            && Uri.Compare(x, y, UriComponents.SchemeAndServer, UriFormat.Unescaped, StringComparison.OrdinalIgnoreCase) == 0;
+
+    /// <summary>
+    /// Creates or changes a profile. The errors name the field of the form. The first profile is active at once. A new server without a new key loses the stored key
+    /// (see <see cref="SameServer"/>).
+    /// </summary>
     public static async Task<(AiProfile? Saved, List<FieldError> Errors, bool Denied)> SaveAsync(AiContext c, long? id, AiProfileInput input, CancellationToken ct = default)
     {
         if (!await UserAdmin.IsAdminAsync(c.Db, c.ActorId, ct))
@@ -93,10 +104,23 @@ public static class AiAdmin
         {
             errors.Add(new FieldError("BaseUrl", Text.T("Ai.Profile.UrlInvalid")));
         }
+        else if (baseUrl.Length > 300)
+        {
+            errors.Add(new FieldError("BaseUrl", Text.T("Common.TooLong", 300)));
+        }
 
         if (string.IsNullOrWhiteSpace(input.Model))
         {
             errors.Add(new FieldError("Model", Text.T("Ai.Profile.ModelRequired")));
+        }
+        else if (input.Model.Trim().Length > 200)
+        {
+            errors.Add(new FieldError("Model", Text.T("Common.TooLong", 200)));
+        }
+
+        if (input.Note?.Trim().Length > 1000)
+        {
+            errors.Add(new FieldError("Note", Text.T("Common.TooLong", 1000)));
         }
 
         AiProfile? profile = null;
@@ -121,6 +145,12 @@ public static class AiAdmin
             secrets.DeleteAll(profile.SecretToken);
         }
 
+        if (profile is not null && input.Provider == AiProvider.OpenAiCompatible && (input.RemoveKey || !SameServer(profile.BaseUrl, baseUrl)))
+        {
+            // the old key goes before the new address is there: at no moment, and not after an error in between, is it sent to another server
+            await secrets.SaveAsync(profile.SecretToken, AiSecretStore.ApiKey, null, ct);
+        }
+
         profile ??= new AiProfile { CreateUserId = c.ActorId, IsActive = !await c.Db.AiProfiles.AnyAsync(ct) };
         profile.Name = name;
         profile.Provider = input.Provider;
@@ -134,16 +164,9 @@ public static class AiAdmin
         }
 
         await c.Db.SaveChangesAsync(ct);
-        if (input.Provider == AiProvider.OpenAiCompatible)
+        if (input.Provider == AiProvider.OpenAiCompatible && !input.RemoveKey && !string.IsNullOrWhiteSpace(input.ApiKey))
         {
-            if (input.RemoveKey)
-            {
-                await secrets.SaveAsync(profile.SecretToken, AiSecretStore.ApiKey, null, ct);
-            }
-            else if (!string.IsNullOrWhiteSpace(input.ApiKey))
-            {
-                await secrets.SaveAsync(profile.SecretToken, AiSecretStore.ApiKey, input.ApiKey.Trim(), ct);
-            }
+            await secrets.SaveAsync(profile.SecretToken, AiSecretStore.ApiKey, input.ApiKey.Trim(), ct);
         }
 
         return (profile, [], false);
@@ -186,13 +209,15 @@ public static class AiAdmin
             return null;
         }
 
-        var name = $"{source.Name} ({copyWord})";
+        // the name is cut, not the word that makes it another one
+        string Named(string word) => Text.Cut(source.Name, 77 - word.Length) + $" ({word})";
+        var name = Named(copyWord);
         for (var i = 2; await c.Db.AiProfiles.AnyAsync(p => p.Name == name, ct); i++)
         {
-            name = $"{source.Name} ({copyWord} {i})";
+            name = Named($"{copyWord} {i}");
         }
 
-        var copy = new AiProfile { Name = name.Length > 80 ? name[..80] : name, Provider = source.Provider, Preset = source.Preset, BaseUrl = source.BaseUrl, Model = source.Model, Note = source.Note, CreateUserId = c.ActorId };
+        var copy = new AiProfile { Name = name, Provider = source.Provider, Preset = source.Preset, BaseUrl = source.BaseUrl, Model = source.Model, Note = source.Note, CreateUserId = c.ActorId };
         c.Db.AiProfiles.Add(copy);
         await c.Db.SaveChangesAsync(ct);
         return copy;
@@ -219,7 +244,8 @@ public static class AiAdmin
     }
 
     /// <summary>
-    /// The models of a provider (<c>GET /models</c>): an address and a key typed into the page but not saved yet may be used; without a typed key the saved one of the profile is taken.
+    /// The models of a provider (<c>GET /models</c>): an address and a key typed into the page but not saved yet may be used; without a typed key the saved one of the profile is taken, but
+    /// only for the server it was saved for (<see cref="SameServer"/>).
     /// "Free" only when the provider says so (OpenRouter: the price 0, or an id ending in <c>:free</c>).
     /// </summary>
     public static async Task<(List<ChatCompletionsClient.ModelInfo>? Models, string? Error)> ModelsAsync(AiContext c, long? id, AiProvider provider, string? baseUrl, string? typedKey, CancellationToken ct = default)
@@ -241,10 +267,20 @@ public static class AiAdmin
             return models.Count == 0 ? (null, Text.T("Ai.ChatGpt.NoModels")) : ([.. models.Select(m => new ChatCompletionsClient.ModelInfo(m.Slug, m.Name, false))], null);
         }
 
-        var key = !string.IsNullOrWhiteSpace(typedKey) ? typedKey.Trim()
-            : profile is null ? string.Empty : await c.Services.GetRequiredService<AiSecretStore>().LoadAsync(profile.SecretToken, AiSecretStore.ApiKey, ct) ?? string.Empty;
+        var address = string.IsNullOrWhiteSpace(baseUrl) ? profile?.BaseUrl ?? string.Empty : baseUrl.Trim();
+        var key = typedKey?.Trim() ?? string.Empty;
+        if (key.Length == 0 && profile is not null && await c.Services.GetRequiredService<AiSecretStore>().LoadAsync(profile.SecretToken, AiSecretStore.ApiKey, ct) is { Length: > 0 } stored)
+        {
+            if (!SameServer(address, profile.BaseUrl))
+            {
+                return (null, Text.T("Ai.Models.TypeKey"));
+            }
+
+            key = stored;
+        }
+
         var http = c.Services.GetRequiredService<IHttpClientFactory>().CreateClient("ai");
-        return await ChatCompletionsClient.ListModelsAsync(http, string.IsNullOrWhiteSpace(baseUrl) ? profile?.BaseUrl ?? string.Empty : baseUrl, key, ct);
+        return await ChatCompletionsClient.ListModelsAsync(http, address, key, ct);
     }
 
     // ---- the ChatGPT sign-in of a profile -------------------------------------------------------------------------------------
@@ -293,12 +329,7 @@ public static class AiAdmin
             return false;
         }
 
-        settings.Instruction = (settings.Instruction ?? string.Empty).Trim();
-        if (settings.Instruction.Length > 4000)
-        {
-            settings.Instruction = settings.Instruction[..4000];
-        }
-
+        settings.Instruction = Text.Cut((settings.Instruction ?? string.Empty).Trim(), 4000);
         settings.UserDailyTokens = Math.Max(0, settings.UserDailyTokens);
         settings.UserMonthlyTokens = Math.Max(0, settings.UserMonthlyTokens);
         settings.MonthlyTokens = Math.Max(0, settings.MonthlyTokens);
@@ -340,7 +371,7 @@ public static class AiAdmin
         }
 
         var matching = await filtered.CountAsync(ct);
-        var rows = await filtered.OrderByDescending(r => r.StartDate).ThenByDescending(r => r.Id).Skip((page - 1) * pageSize).Take(pageSize).ToListAsync(ct);
+        var rows = await filtered.OrderByDescending(r => r.StartDate).ThenByDescending(r => r.Id).Skip(ListQuery.Before(page, pageSize)).Take(pageSize).ToListAsync(ct);
         var ids = rows.Select(r => r.UserId).OfType<long>().Distinct().ToList();
         var names = await c.Db.Users.IgnoreQueryFilters().AsNoTracking().Where(u => ids.Contains(u.Id)).ToDictionaryAsync(u => u.Id, u => u.DisplayName, ct);
         var now = DateTime.UtcNow;

@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using MatShape.Data;
+using MatShape.Localization;
 using Microsoft.EntityFrameworkCore;
 
 namespace MatShape.Services;
@@ -139,7 +140,7 @@ public sealed class ExternalSignInService(AppDbContext db, AccountService accoun
         var user = new User
         {
             Email = address,
-            DisplayName = name.Length > 120 ? name[..120] : name,
+            DisplayName = Text.Cut(name, 120),
 
             // No password anybody knows: this person signs in through MatIdentity.
             PasswordHash = string.Empty,

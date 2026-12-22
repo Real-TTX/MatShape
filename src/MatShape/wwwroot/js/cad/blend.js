@@ -29,12 +29,23 @@ export function blendTools(topo, edges, spec) {
   };
   // a fillet or chamfer wider than the faces next to the edge cannot be made
   const reach = faceReach(topo);
-  const size = spec.kind === 'fillet' ? null : Math.max(spec.d1, spec.d2);
+  const size = spec.kind === 'fillet' ? null : Math.max(spec.d1, spec.d2), taken = new Map(), tooLarge = { tooLarge: true, cut: [], add: [], corners: [] };
   for (const e of usable) {
     const fr = frameOf(e, true);
     const need = size ?? spec.r / Math.tan(fr.theta / 2);
     const P = topo.P(e.a);
-    if (need > reach(topo.fid[fr.L], P, fr.uL) + 1e-6 || need > reach(topo.fid[fr.R], P, fr.uR) + 1e-6) return { tooLarge: true, cut: [], add: [], corners: [] };
+    if (need > reach(topo.fid[fr.L], P, fr.uL) + 1e-6 || need > reach(topo.fid[fr.R], P, fr.uR) + 1e-6) return tooLarge;
+    // two edges across a face share its width: together they must not need more than there is
+    for (const [face, u] of [[topo.fid[fr.L], fr.uL], [topo.fid[fr.R], fr.uR]]) {
+      if (!taken.has(face)) taken.set(face, []);
+      const len = dot(sub(fr.q, fr.p), fr.d);
+      for (const o of taken.get(face)) {
+        if (dot(o.u, u) > -0.99) continue;
+        const wide = dot(sub(o.fr.p, fr.p), u), s = [dot(sub(o.fr.p, fr.p), fr.d), dot(sub(o.fr.q, fr.p), fr.d)];
+        if (wide > 0 && wide < need + o.need - 1e-6 && Math.min(len, Math.max(...s)) - Math.max(0, Math.min(...s)) > 1e-6) return tooLarge;
+      }
+      taken.get(face).push({ u, fr, need });
+    }
   }
   const out = { cut: [], add: [], corners: [] };
   for (const chain of chains(usable, split)) {

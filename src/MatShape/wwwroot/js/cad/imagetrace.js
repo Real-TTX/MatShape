@@ -13,6 +13,7 @@ export const hex = rgb => '#' + rgb.map(v => Math.max(0, Math.min(255, Math.roun
 /**
  * The k main colours of the picture and a label per pixel (-1 = transparent). Deterministic: the first centre is the most frequent colour, each next one the
  * colour farthest from those chosen (so a small but distinct colour of a logo is not lost), then Lloyd iterations. Palette sorted by area, largest first.
+ * The colours of areas come first: the blends along soft edges lie far from every colour too, and they would take the places of areas that differ less.
  */
 export function quantize(image, k, { merge = 36 } = {}) {
   const { width: w, height: h, data } = image;
@@ -22,8 +23,15 @@ export function quantize(image, k, { merge = 36 } = {}) {
   const labels = new Int16Array(n).fill(TRANSPARENT);
   if (!opaque.length) return { palette: [], labels };
   const step = Math.max(1, Math.floor(opaque.length / 40000));
-  const sample = [];
-  for (let s = 0; s < opaque.length; s += step) { const i = opaque[s] * 4; sample.push([data[i], data[i + 1], data[i + 2]]); }
+  const sample = [], plain = [];
+  // inside an area: the pixels beside it have its colour
+  const same = (i, j) => data[j * 4 + 3] >= 128 && [0, 1, 2].every(c => Math.abs(data[i * 4 + c] - data[j * 4 + c]) < 12);
+  const inside = p => { const x = p % w; return x > 0 && x < w - 1 && p >= w && p < n - w && same(p, p - 1) && same(p, p + 1) && same(p, p - w) && same(p, p + w); };
+  for (let s = 0; s < opaque.length; s += step) {
+    const p = opaque[s], i = p * 4;
+    sample.push([data[i], data[i + 1], data[i + 2]]);
+    plain.push(inside(p));
+  }
 
   // the most frequent colour (coarse bins of 16 levels)
   const bins = new Map();
@@ -32,11 +40,14 @@ export function quantize(image, k, { merge = 36 } = {}) {
   const centres = [sample.find(c => ((c[0] >> 4) << 8 | (c[1] >> 4) << 4 | (c[2] >> 4)) === top).slice()];
   const nearest = new Float64Array(sample.length).fill(Infinity);
   while (centres.length < k) {
-    const last = centres[centres.length - 1];
-    let far = -1, farD = 0;
-    sample.forEach((c, i) => { nearest[i] = Math.min(nearest[i], dist2(c, last)); if (nearest[i] > farD) { farD = nearest[i]; far = i; } });
-    if (far < 0 || farD < merge * merge) break;   // no colour left that differs noticeably
-    centres.push(sample[far].slice());
+    const last = centres[centres.length - 1], far = [-1, -1], farD = [0, 0];   // of the areas, of all pixels
+    sample.forEach((c, i) => {
+      nearest[i] = Math.min(nearest[i], dist2(c, last));
+      for (const of of plain[i] ? [0, 1] : [1]) if (nearest[i] > farD[of]) { farD[of] = nearest[i]; far[of] = i; }
+    });
+    const next = [0, 1].find(of => far[of] >= 0 && farD[of] >= merge * merge);
+    if (next === undefined) break;   // no colour left that differs noticeably
+    centres.push(sample[far[next]].slice());
   }
   for (let it = 0; it < 12; it++) {
     const sum = centres.map(() => [0, 0, 0, 0]);
@@ -59,14 +70,38 @@ export function quantize(image, k, { merge = 36 } = {}) {
     let best = 0, bestD = Infinity;
     centres.forEach((m, j) => { const d = dist2(c, m); if (d < bestD) { bestD = d; best = j; } });
     labels[i] = best;
-    count[best]++;
   }
+  blends(image, labels, centres, inside);
+  for (const i of opaque) count[labels[i]]++;
   // largest first; colours that got no pixel are dropped
   const order = centres.map((_, j) => j).filter(j => count[j]).sort((a, b) => count[b] - count[a]);
   const remap = new Int16Array(centres.length).fill(TRANSPARENT);
   order.forEach((j, i) => { remap[j] = i; });
   for (let i = 0; i < n; i++) if (labels[i] >= 0) labels[i] = remap[labels[i]];
   return { palette: order.map(j => ({ rgb: centres[j].map(Math.round), count: count[j], share: count[j] / n })), labels };
+}
+
+/**
+ * A mixed colour where two areas meet can come nearest to a third one (yellow against grey is a green): such a pixel goes to that of the two areas it is nearer to.
+ * Only what lies between the colours of two areas beside it counts, so a thin line keeps its own colour.
+ */
+function blends({ width: w, height: h, data }, labels, centres, inside) {
+  const area = new Int16Array(w * h).fill(TRANSPARENT);
+  for (let i = 0; i < area.length; i++) if (labels[i] >= 0 && inside(i)) area[i] = labels[i];
+  for (let i = 0; i < area.length; i++) {
+    if (labels[i] < 0 || area[i] >= 0) continue;
+    const c = [data[i * 4], data[i * 4 + 1], data[i * 4 + 2]], x = i % w, y = (i / w) | 0, near = new Set();
+    for (let yy = Math.max(0, y - 3); yy <= Math.min(h - 1, y + 3); yy++) for (let xx = Math.max(0, x - 3); xx <= Math.min(w - 1, x + 3); xx++) if (area[yy * w + xx] >= 0) near.add(area[yy * w + xx]);
+    if (near.size < 2 || near.has(labels[i])) continue;
+    let best = -1, bestD = 24 * 24;
+    for (const a of near) for (const b of near) {
+      if (a >= b) continue;
+      const A = centres[a], B = centres[b], f = Math.max(0, Math.min(1, A.reduce((s, v, k) => s + (c[k] - v) * (B[k] - v), 0) / (dist2(A, B) || 1)));
+      const d = dist2(c, A.map((v, k) => v + f * (B[k] - v)));
+      if (d < bestD) { bestD = d; best = f < 0.5 ? a : b; }
+    }
+    if (best >= 0) labels[i] = best;
+  }
 }
 
 // ---- cleaning ---------------------------------------------------------------------------------------------------------------
@@ -258,8 +293,25 @@ export function simplify(loop, tol) {
   let far = 0, farD = -1;
   loop.forEach((p, i) => { const d = Math.hypot(p[0] - loop[0][0], p[1] - loop[0][1]); if (d > farD) { farD = d; far = i; } });
   const a = dpOpen(loop.slice(0, far + 1), tol), b = dpOpen([...loop.slice(far), loop[0]], tol);
-  const out = [...a.slice(0, -1), ...b.slice(0, -1)];
+  const out = straighten(loop, [...a.slice(0, -1), ...b.slice(0, -1)], Math.min(tol, 0.75));
   return out.length >= 3 ? out : loop.slice();
+}
+
+/**
+ * The steps of a slanted edge lie up to 0.71 pixels beside it. Measured from a step at its end some lie more than the tolerance away, and the edge got a notch there: a corner goes when
+ * everything between its neighbours fits one straight line.
+ */
+function straighten(loop, corners, tol) {
+  const at = new Map(loop.map((p, i) => [p, i])), out = corners.slice(), n = loop.length;
+  const fits = (from, to) => {
+    const run = []; for (let i = at.get(from); ; i = (i + 1) % n) { run.push(loop[i]); if (loop[i] === to) break; }
+    const mx = run.reduce((s, p) => s + p[0], 0) / run.length, my = run.reduce((s, p) => s + p[1], 0) / run.length;
+    let xx = 0, xy = 0, yy = 0; for (const [x, y] of run) { xx += (x - mx) ** 2; xy += (x - mx) * (y - my); yy += (y - my) ** 2; }
+    const turn = Math.atan2(2 * xy, xx - yy) / 2, nx = -Math.sin(turn), ny = Math.cos(turn);
+    return run.every(([x, y]) => Math.abs((x - mx) * nx + (y - my) * ny) <= tol);
+  };
+  for (let i = 0; i < out.length && out.length > 3;) if (fits(out.at(i - 1), out[(i + 1) % out.length])) { out.splice(i, 1); i = Math.max(0, i - 1); } else i++;
+  return out;
 }
 
 /** What a loop is: a circle (all corners near one radius and the area of that circle), an axis-aligned rectangle, else a polygon of straight lines. */
@@ -333,7 +385,7 @@ export function shapesOf(labels, w, h, label, { tol = 1, minArea = 12, circles =
   return shapesOfMask(mask, w, h, { tol, minArea, circles, rects });
 }
 
-export function shapesOfMask(mask, w, h, { tol = 1, minArea = 12, circles = true, rects = true } = {}) {
+function shapesOfMask(mask, w, h, { tol = 1, minArea = 12, circles = true, rects = true } = {}) {
   return traceMask(mask, w, h)
     .filter(loop => Math.abs(area(loop)) >= minArea)
     .map(loop => recognise(loop, simplify(loop, tol), { circles, rects }));
@@ -344,7 +396,7 @@ export function shapesOfMask(mask, w, h, { tol = 1, minArea = 12, circles = true
 const round = v => Math.round(v * 1000) / 1000;
 
 /** The shapes in millimetres on the sketch plane (centred on the origin, y up) as sketch entities. Loops of lines are closed exactly. */
-export function entitiesOf(shapes, { w, h, scale, id }) {
+function entitiesOf(shapes, { w, h, scale, id }) {
   const P = ([x, y]) => [round((x - w / 2) * scale), round((h / 2 - y) * scale)];
   const out = [];
   for (const s of shapes) {
@@ -368,7 +420,8 @@ export function buildFeatures(trace, settings, names, id, options = {}) {
   const parts = {};
   const stats = { profiles: 0, lines: 0, circles: 0, rects: 0 };
   const count = shapes => shapes.forEach(s => { stats.profiles++; if (s.kind === 'circle') stats.circles++; else { stats.lines += s.points.length; if (s.kind === 'rect') stats.rects++; } });
-  const sketch = (name, plane, entities) => { const f = { id: id('s'), type: 'sketch', name, suppressed: false, params: { plane, entities, cons: [] } }; features.push(f); return f; };
+  // without a list of constraints: when it is opened its ends are joined and level lines stay level, as with a drawing from a file
+  const sketch = (name, plane, entities) => { const f = { id: id('s'), type: 'sketch', name, suppressed: false, params: { plane, entities } }; features.push(f); return f; };
   const extrude = (name, sketchId, depth, color, partName) => {
     const f = { id: id('e'), type: 'extrude', name, suppressed: false, params: { sketch: sketchId, profiles: null, depth: round(depth) + ' mm', end: 'blind', flip: false, op: 'new', scope: null } };
     features.push(f);

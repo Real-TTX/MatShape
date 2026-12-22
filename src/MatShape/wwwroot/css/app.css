@@ -21,6 +21,8 @@
 .ms-dl dd { margin: 0; display: flex; flex-wrap: wrap; gap: var(--mat-space-1); }
 .ms-inline-form { margin-top: var(--mat-space-4); max-width: 520px; }
 .ms-center { justify-content: center; }
+/* the icon in the title of a card keeps its distance from the words */
+.mat-card__title { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--mat-space-2); }
 
 /* a colour of the model (a part) as a small square or dot */
 .ms-swatch { display: inline-block; flex: none; width: 14px; height: 14px; border-radius: 4px; box-shadow: inset 0 0 0 1px var(--mat-border-strong); }
@@ -32,6 +34,8 @@
 
 /* the version in the menu is a link to the About page: it looks like the text it was */
 .mat-nav__version a { color: inherit; text-decoration: none; }
+/* the shadow of the look covers the ring of the toolkit */
+.mat-btn--primary:focus-visible, .mat-seg__btn[aria-pressed="true"]:focus-visible { box-shadow: var(--mat-focus-ring); }
 .mat-nav__version a:hover, .mat-nav__version a:focus-visible { color: var(--mat-accent-text); text-decoration: underline; }
 
 /* the About page */
@@ -153,3 +157,22 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 .ms-keys__list dt { display: flex; flex-wrap: wrap; gap: 4px; }
 .ms-keys__list dd { margin: 0; }
 .ms-keys kbd { display: inline-block; min-width: 1.6em; padding: 1px 6px; border: 1px solid var(--mat-border-strong); border-bottom-width: 2px; border-radius: var(--mat-radius-xs); background: var(--mat-surface-2); font-family: var(--mat-mono); font-size: var(--mat-fs-xs); text-align: center; }
+
+/* ---- what changed: the history of a model and the comparison of two versions ------------------------------------------- */
+.ms-step { min-width: 0; overflow-wrap: anywhere; }
+.ms-details--row { margin-top: var(--mat-space-1); font-size: var(--mat-fs-sm); }
+.ms-changes { display: flex; flex-direction: column; gap: var(--mat-space-2); list-style: none; margin: var(--mat-space-2) 0 0; padding: 0; font-size: var(--mat-fs-sm); }
+.ms-change { display: flex; gap: var(--mat-space-2); min-width: 0; }
+.ms-change__mark { flex: none; width: 1.1em; font-family: var(--mat-mono); font-weight: 700; text-align: center; color: var(--mat-text-muted); }
+.ms-change--added .ms-change__mark { color: var(--mat-success-text); }
+.ms-change--removed .ms-change__mark { color: var(--mat-danger-text); }
+.ms-change__body { display: flex; flex-direction: column; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.ms-change__values { display: flex; flex-wrap: wrap; gap: 2px var(--mat-space-3); color: var(--mat-text-muted); }
+.ms-change__value + .ms-change__value::before { content: "·"; margin-right: var(--mat-space-3); }
+.ms-compare { margin-bottom: var(--mat-gap); }
+.ms-compare .mat-card__title { flex: 1; }
+.ms-compare .mat-card__body > .mat-hint { margin-top: var(--mat-space-4); }
+.ms-compare__form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--mat-space-3); }
+.ms-compare__form .mat-field { flex: 1 1 220px; min-width: 0; margin: 0; }
+.ms-compare__tab { margin-top: var(--mat-space-4); padding-top: var(--mat-space-3); border-top: 1px solid var(--mat-border); }
+.ms-compare__name { display: flex; flex-wrap: wrap; align-items: center; gap: var(--mat-space-2); margin: 0; font-size: 1rem; font-weight: 600; overflow-wrap: anywhere; }

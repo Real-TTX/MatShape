@@ -22,17 +22,25 @@ public sealed record ModelQuery(string? Search, string? Scope, string Sort, bool
 
 public sealed record ModelPage(IReadOnlyList<ModelRow> Rows, int Total, int Matching);
 
+/// <summary>A model in the trash: when it was deleted and when the housekeeping removes it for good.</summary>
+public sealed record TrashRow(long Id, string Name, string? Description, int Studios, int Members, DateTime DeletedDate, DateTime GoneDate);
+
+public sealed record TrashPage(IReadOnlyList<TrashRow> Rows, int Total);
+
 /// <summary>A person a model is shared with, as the owner sees them.</summary>
 public sealed record MemberRow(long UserId, string Name, string Email, ModelRole Role);
 
 /// <summary>
-/// The models: list, create, change, delete, copy, who they are shared with, the link and the picture of the list. Every function checks the right of the person first
+/// The models: list, create, change, delete (into the trash, from where the owner brings them back for a month), copy, who they are shared with, the link and the picture of the list. Every function checks the right of the person first
 /// (<see cref="ModelAccess"/>); nothing here trusts the page. Only the owner changes a model's settings, its members and its link.
 /// </summary>
 public static class ModelService
 {
     public const int NameMax = 120;
     public const int DescriptionMax = 1000;
+
+    /// <summary>How long a deleted model (and a deleted tab) can be brought back; after it the housekeeping removes it for good.</summary>
+    public const int TrashDays = 30;
 
     /// <summary>The largest picture of a model that is kept (a PNG of a few hundred pixels is far smaller).</summary>
     public const int ThumbnailMax = 400_000;
@@ -78,7 +86,7 @@ public static class ModelService
             _ => filtered.OrderByDescending(d => d.UpdateDate).ThenBy(d => d.Id),
         };
 
-        var rows = await ordered.Skip((page - 1) * pageSize).Take(pageSize)
+        var rows = await ordered.Skip(ListQuery.Before(page, pageSize)).Take(pageSize)
             .Select(d => new
             {
                 d.Id,
@@ -175,18 +183,91 @@ public static class ModelService
         return Outcome<Model>.Success(model);
     }
 
-    /// <summary>Deletes a model with its Part Studios and versions (soft: the housekeeping removes it for good later). Owner only.</summary>
-    public static async Task<bool> DeleteAsync(AppDbContext db, long userId, long modelId, CancellationToken ct = default)
+    /// <summary>
+    /// Whether another unit would change the parts: a number without a unit means the unit of the model, so a depth of 10 goes from 10 mm to 10 in. A model without features has nothing to
+    /// change. For the owner (who alone may do it).
+    /// </summary>
+    public static async Task<bool> UnitsResizeAsync(AppDbContext db, long userId, long modelId, string? units, CancellationToken ct = default)
     {
-        if (await ModelAccess.FindAsync(db, Actor.Of(userId), modelId, ModelRole.Owner, track: true, ct: ct) is not { } access)
+        if (!ModelUnits.IsUnit(units) || await ModelAccess.FindAsync(db, Actor.Of(userId), modelId, ModelRole.Owner, ct: ct) is not { } access || access.Model.Units == units)
         {
             return false;
         }
 
-        db.Models.Remove(access.Model);
-        await db.SaveChangesAsync(ct);
-        return true;
+        await foreach (var content in db.PartStudios.AsNoTracking().Where(s => s.ModelId == modelId).Select(s => s.Content).AsAsyncEnumerable().WithCancellation(ct))
+        {
+            if (StudioContent.CountFeatures(content) > 0)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
+
+    /// <summary>Puts a model with its Part Studios and versions into the trash: nobody sees it any more, its owner can bring it back for <see cref="TrashDays"/> days. Owner only.</summary>
+    public static async Task<bool> DeleteAsync(AppDbContext db, long userId, long modelId, CancellationToken ct = default)
+    {
+        if (await ModelAccess.FindAsync(db, Actor.Of(userId), modelId, ModelRole.Owner, ct: ct) is null)
+        {
+            return false;
+        }
+
+        // written directly: a Remove would take the members and tabs the context happens to know along, and the model would come back out of the trash without them
+        var now = DateTime.UtcNow;
+        return await db.Models.Where(d => d.Id == modelId).ExecuteUpdateAsync(s => s
+            .SetProperty(d => d.UpdateState, SoftEntity.Deleted)
+            .SetProperty(d => d.UpdateDate, now)
+            .SetProperty(d => d.UpdateUserId, userId), ct) > 0;
+    }
+
+    // ---- the trash ----------------------------------------------------------------------------------------------------------------
+
+    /// <summary>The deleted models of a person, the last deleted first. (A model that was shared with them is not theirs to bring back, so it does not appear.)</summary>
+    public static async Task<TrashPage> TrashAsync(AppDbContext db, long userId, int page, int pageSize, CancellationToken ct = default)
+    {
+        var deleted = Trash(db, userId).AsNoTracking();
+        var rows = await deleted.OrderByDescending(d => d.UpdateDate).ThenByDescending(d => d.Id).Skip(ListQuery.Before(page, pageSize)).Take(pageSize)
+            .Select(d => new { d.Id, d.Name, d.Description, Studios = d.Studios.Count(s => s.UpdateState != SoftEntity.Deleted), Members = d.Members.Count, d.UpdateDate }).ToListAsync(ct);
+        return new TrashPage([.. rows.Select(r => new TrashRow(r.Id, r.Name, r.Description, r.Studios, r.Members, r.UpdateDate, r.UpdateDate.AddDays(TrashDays)))], await deleted.CountAsync(ct));
+    }
+
+    /// <summary>How many models of the person are in the trash (the badge of the menu).</summary>
+    public static Task<int> TrashCountAsync(AppDbContext db, long userId, CancellationToken ct = default) => Trash(db, userId).CountAsync(ct);
+
+    /// <summary>Brings a model back out of the trash, with everything it had: its folder, people, link, versions and history. Owner only.</summary>
+    public static async Task<bool> RestoreDeletedAsync(AppDbContext db, long userId, long modelId, CancellationToken ct = default)
+    {
+        var now = DateTime.UtcNow;
+        return await Trash(db, userId).Where(d => d.Id == modelId).ExecuteUpdateAsync(s => s
+            .SetProperty(d => d.UpdateState, SoftEntity.Updated)
+            .SetProperty(d => d.UpdateDate, now)
+            .SetProperty(d => d.UpdateUserId, userId), ct) > 0;
+    }
+
+    /// <summary>Deletes a model that lies in the trash for good, before its time is up. Owner only.</summary>
+    public static async Task<bool> DeleteForGoodAsync(AppDbContext db, long userId, long modelId, CancellationToken ct = default)
+        => await RemoveForGoodAsync(db, Trash(db, userId).Where(d => d.Id == modelId), ct) > 0;
+
+    /// <summary>
+    /// Removes models from the database with everything in them (Part Studios, history, versions, members: the database deletes them along). What the assistant was asked about them goes too;
+    /// only the numbers of those requests stay, for the limits and the costs. The caller decides which models and has checked the right to do it.
+    /// </summary>
+    internal static async Task<int> RemoveForGoodAsync(AppDbContext db, IQueryable<Model> models, CancellationToken ct)
+    {
+        var ids = await models.Select(d => d.Id).ToListAsync(ct);
+        if (ids.Count == 0)
+        {
+            return 0;
+        }
+
+        await Ai.AiService.ForgetModelsAsync(db, ids, ct);
+        return await db.Models.IgnoreQueryFilters().Where(d => ids.Contains(d.Id)).ExecuteDeleteAsync(ct);
+    }
+
+    private static IQueryable<Model> Trash(AppDbContext db, long userId) => db.Models.IgnoreQueryFilters().Where(d => d.OwnerId == userId && d.UpdateState == SoftEntity.Deleted);
+
+    // ---- a copy -------------------------------------------------------------------------------------------------------------------
 
     /// <summary>
     /// A copy of a model (its Part Studios, not its members, versions or link) owned by the person, in the folder where they see the original. Anybody who may see the
@@ -194,7 +275,7 @@ public static class ModelService
     /// </summary>
     public static async Task<Outcome<Model>> DuplicateAsync(AppDbContext db, long userId, long modelId, string copyWord, CancellationToken ct = default)
     {
-        if (await ModelAccess.FindAsync(db, Actor.Of(userId), modelId, ct: ct) is not { } access)
+        if (await ModelAccess.FindAsync(db, Actor.Of(userId), modelId, ct: ct) is not { } access || await StudioService.OpenAsync(db, Actor.Of(userId), modelId, ct: ct) is not { } source)
         {
             return Outcome<Model>.Denied();
         }
@@ -203,7 +284,7 @@ public static class ModelService
         var copy = new Model
         {
             OwnerId = userId,
-            Name = name.Length > NameMax ? name[..NameMax] : name,
+            Name = Text.Cut(name, NameMax),
             Description = access.Model.Description,
             Units = access.Model.Units,
             Thumbnail = access.Model.Thumbnail,
@@ -211,14 +292,17 @@ public static class ModelService
             CreateUserId = userId,
         };
 
-        var studios = await db.PartStudios.AsNoTracking().Where(s => s.ModelId == modelId).OrderBy(s => s.Position).ThenBy(s => s.Id).ToListAsync(ct);
-        foreach (var studio in studios)
-        {
-            copy.Studios.Add(new PartStudio { Name = studio.Name, Position = studio.Position, Content = studio.Content, CreateUserId = userId });
-        }
-
+        var copies = source.Studios.Select(s => (From: s, To: new PartStudio { Name = s.Name, Position = s.Position, Content = s.Content, CreateUserId = userId })).ToList();
+        copies.ForEach(c => copy.Studios.Add(c.To));
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
         db.Models.Add(copy);
         await db.SaveChangesAsync(ct);
+
+        // the drawings and assemblies of the copy show the Part Studios of the copy, not the ones of the original: their new ids are known only now
+        var ids = copies.ToDictionary(c => c.From.Id, c => c.To.Id);
+        copies.ForEach(c => c.To.Content = StudioLinks.Remap(c.To.Content, id => ids.TryGetValue(id, out var now) ? now : null));
+        await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
         return Outcome<Model>.Success(copy);
     }
 
@@ -299,7 +383,11 @@ public static class ModelService
         }
 
         db.ModelMembers.Add(new ModelMember { ModelId = modelId, UserId = person.Id, Role = role, CreateUserId = userId });
-        await db.SaveChangesAsync(ct);
+        if (!await db.SaveOnceAsync(ct))
+        {
+            return Outcome<MemberRow>.Fail(Text.T("Members.AlreadyMember"));
+        }
+
         return Outcome<MemberRow>.Success(new MemberRow(person.Id, person.DisplayName, person.Email, role));
     }
 

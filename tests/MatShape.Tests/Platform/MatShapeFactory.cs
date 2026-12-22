@@ -177,6 +177,31 @@ public sealed partial class Browser(MatShapeFactory site)
     public Task<HttpResponseMessage> PostAsync(string path, Dictionary<string, string> form)
         => SendAsync(new HttpRequestMessage(HttpMethod.Post, path) { Content = new FormUrlEncodedContent(form) });
 
+    /// <summary>What a script of a page sends: JSON with the anti-forgery token of the page in the header (<paramref name="token"/>; null = none).</summary>
+    public Task<HttpResponseMessage> JsonAsync(HttpMethod method, string path, string? token, string? json = null)
+    {
+        var request = new HttpRequestMessage(method, path);
+        if (json is not null)
+        {
+            request.Content = new StringContent(json, System.Text.Encoding.UTF8, "application/json");
+        }
+
+        if (token is not null)
+        {
+            request.Headers.Add("RequestVerificationToken", token);
+        }
+
+        return SendAsync(request);
+    }
+
+    /// <summary>A request with headers of its own.</summary>
+    public Task<HttpResponseMessage> GetAsync(string path, string header, string value)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Get, path);
+        request.Headers.TryAddWithoutValidation(header, value);
+        return SendAsync(request);
+    }
+
     /// <summary>The local sign-in form, filled in and sent; it must answer with the redirect of a successful sign-in.</summary>
     public async Task SignInAsync(string email, string password)
     {

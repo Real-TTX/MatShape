@@ -42,6 +42,14 @@ jobs:
         with:
           dotnet-version: ${{ env.DOTNET_VERSION }}
 
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      # the geometry and the logic of the editor: the same modules the browser runs, with both kernels (no packages to install)
+      - name: Test the editor
+        run: node --test "tests/geometry/*.test.mjs" "tests/js/*.test.mjs"
+
       # main -> release (<major>.<minor>.<run number>-<date>), dev -> nightly (nightly-<run number>-<date>), everything else -> local.
       - name: Determine version metadata
         id: ver

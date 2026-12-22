@@ -115,4 +115,10 @@ public static class Text
     public static IStringLocalizer L { get; } = new CatalogLocalizer();
 
     public static string T(string key, params object[] arguments) => arguments.Length == 0 ? L[key].Value : L[key, arguments].Value;
+
+    /// <summary>A text of a person cut to a length, never in the middle of a character of two halves (an emoji).</summary>
+    public static string Cut(string text, int max) => text.Length <= max ? text : text[..(char.IsHighSurrogate(text[max - 1]) ? max - 1 : max)];
+
+    /// <summary>A text from outside (an answer of a provider) as the database takes it: cut like <see cref="Cut"/>, and without the character 0, which PostgreSQL refuses.</summary>
+    public static string Kept(string text, int max) => Cut(text.Replace("\0", string.Empty, StringComparison.Ordinal), max);
 }

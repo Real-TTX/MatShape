@@ -2,7 +2,7 @@
 @inject CurrentUser Me
 @*
     The menus (SHELL-01 .. SHELL-19): one panel per menu of the switcher at the foot (SHELL-15), the one of the page shown.
-    - models: the main action first, the lists (all, mine, shared with me) and the models worked on last
+    - models: the main action first, the lists (all, mine, shared with me, the trash while something is in it) and the models worked on last
     - settings: profile, password, my data
     - admin:    users, AI, connections, system (administrators only)
     A page names what it belongs to: ViewData["ActiveModel"] (the id of a model).
@@ -36,6 +36,12 @@
             @{ var shared = onList && scope == "shared"; }
             <a class="@Cls(shared)" href="/Models?scope=shared" aria-current="@Cur(shared)">@Ui.Icon("users")<span>@L["Models.Shared"]</span>@if (m.Shared > 0) { <span class="mat-nav__badge mat-nav__badge--plain">@Badge(m.Shared)</span> }</a>
         </li>
+        @if (m.Trash > 0 || Under("/Models/Trash"))
+        {
+            <li>
+                <a class="@Cls(Under("/Models/Trash"))" href="/Models/Trash" aria-current="@Cur(Under("/Models/Trash"))">@Ui.Icon("trash")<span>@L["Trash.Title"]</span>@if (m.Trash > 0) { <span class="mat-nav__badge mat-nav__badge--plain">@Badge(m.Trash)</span> }</a>
+            </li>
+        }
 
         @if (m.Recent.Count > 0)
         {

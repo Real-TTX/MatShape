@@ -62,9 +62,13 @@
     }
     else
     {
-        <button type="button" class="mat-btn mat-btn--ghost mat-toolbar__btn @(Model.SearchActive ? "is-active" : "")" data-dialog-open="@id-search" data-shortcut="/" aria-haspopup="dialog">
-            @Ui.Icon("search")<span>@L["Lists.Search"]</span>@if (Model.SearchActive) { <small>“@Model.Search”</small> }
-        </button>
+        @if (Model.Searchable)
+        {
+            <button type="button" class="mat-btn mat-btn--ghost mat-toolbar__btn @(Model.SearchActive ? "is-active" : "")" data-dialog-open="@id-search" data-shortcut="/" aria-haspopup="dialog">
+                @Ui.Icon("search")<span>@L["Lists.Search"]</span>@if (Model.SearchActive) { <small>“@Model.Search”</small> }
+            </button>
+        }
+
         FilterAndSort();
 
         <span class="mat-toolbar__spacer"></span>
@@ -105,7 +109,7 @@
     }
 </form>
 
-@if (!Model.SearchField)
+@if (Model.Searchable && !Model.SearchField)
 {
     <dialog class="mat-dialog mat-dialog--sm" id="@id-search" aria-labelledby="@id-search-title">
         <div class="mat-dialog__form">

@@ -1,0 +1,70 @@
+@model MatShape.Pages.Models.VersionsModel
+@*
+    Two states of a model side by side: which version with which, and tab by tab what was added, removed and changed (VersionService.CompareAsync). Tabs that are the same are only named.
+*@
+@{
+    var diff = Model.Diff;
+    var same = diff?.Tabs.Where(t => t.Kind is null).Select(t => t.Name).ToList() ?? [];
+    string IconOf(string type) => type switch { "drawing" => "drawing", "assembly" => "assembly", _ => "studio" };
+}
+<section class="mat-card ms-compare" aria-labelledby="compare-title">
+    <div class="mat-card__head">
+        <h2 class="mat-card__title" id="compare-title">@Ui.Icon("compare")@L["Compare.Title"]</h2>
+        <a class="mat-btn mat-btn--ghost mat-btn--icon mat-btn--sm" href="/Models/Versions?id=@Model.Id" aria-label="@L["Compare.Close"]" data-tip="@L["Compare.Close"]">@Ui.Icon("x")</a>
+    </div>
+    <div class="mat-card__body">
+        <form class="ms-compare__form" method="get" action="/Models/Versions">
+            <input type="hidden" name="id" value="@Model.Id" />
+            <div class="mat-field">
+                <label class="mat-label" for="compare-a">@L["Compare.From"]</label>
+                <select class="mat-select" id="compare-a" name="a">
+                    @foreach (var v in Model.Choices)
+                    {
+                        <option value="@v.Id" selected="@(v.Id == Model.A)">@v.Name</option>
+                    }
+                </select>
+            </div>
+            <div class="mat-field">
+                <label class="mat-label" for="compare-b">@L["Compare.To"]</label>
+                <select class="mat-select" id="compare-b" name="b">
+                    <option value="" selected="@(Model.B is null)">@L["Compare.Now"]</option>
+                    @foreach (var v in Model.Choices)
+                    {
+                        <option value="@v.Id" selected="@(v.Id == Model.B)">@v.Name</option>
+                    }
+                </select>
+            </div>
+            <button type="submit" class="mat-btn mat-btn--secondary">@Ui.Icon("compare")<span>@L["Compare.Button"]</span></button>
+        </form>
+
+        @if (diff is null)
+        {
+            <p class="mat-hint" role="status">@L["Compare.Gone"]</p>
+        }
+        else if (diff.Same)
+        {
+            <p class="mat-hint" role="status">@L["Compare.Same"]</p>
+        }
+        else
+        {
+            @foreach (var tab in diff.Tabs.Where(t => t.Kind is not null))
+            {
+                <div class="ms-compare__tab">
+                    <h3 class="ms-compare__name">
+                        @Ui.Icon(IconOf(tab.Type))<span>@tab.Name</span>
+                        <span class="mat-pill @(tab.Kind switch { DiffKind.Added => "mat-pill--ok", DiffKind.Removed => "mat-pill--error", _ => "mat-pill--plain" })">@L["Compare.Kind." + tab.Kind]</span>
+                        @if (tab.OldName is { } old) { <small class="ms-muted">@L["Compare.Renamed", old]</small> }
+                    </h3>
+                    @if (tab.Items.Count > 0)
+                    {
+                        <partial name="_Changes" model="(tab.Items, 0)" />
+                    }
+                </div>
+            }
+            @if (same.Count > 0)
+            {
+                <p class="mat-hint">@L["Compare.Unchanged", string.Join(", ", same)]</p>
+            }
+        }
+    </div>
+</section>

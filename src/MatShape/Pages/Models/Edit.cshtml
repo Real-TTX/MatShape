@@ -25,8 +25,9 @@
             <ms-field name="Name" label="@L["Common.Name"]" required value="@Model.Name" maxlength="120" autofocus msg-required="@L["Common.NameRequired"]" />
             <ms-field name="Description" kind="textarea" label="@L["Models.Description"]" value="@Model.Description" maxlength="1000" rows="3" optional />
             <ms-field name="Units" kind="radios" label="@L["Models.Units"]" value="@Model.Units" options="Model.UnitChoices" hint="@L["Models.Units.Hint"]" />
+            <input type="hidden" name="UnitsConfirmed" value="@Model.UnitsConfirmed" />
         </div>
     </div>
     <ms-buttons save="@L[Model.IsNew ? "Models.Create" : "Common.Save"]" back="@Model.BackUrl" delete-handler="@(Model.IsNew ? null : "Delete")" delete-label="@L["Models.Delete"]"
-                delete-confirm="@L["Models.DeleteConfirm", Model.Name]" />
+                delete-confirm="@L["Models.DeleteConfirm", Model.Name, ModelService.TrashDays]" />
 </form>

@@ -146,6 +146,13 @@ public sealed class MeshTests
         Assert.Equal(("glb", "glTF"), (file.Format, Encoding.ASCII.GetString(file.Bytes, 0, 4)));
         Assert.Null(await MeshService.FileAsync(t.Db, services, bob.Id, runId.Value, "model"));
 
+        // gone at Meshy is gone; when Meshy cannot answer for a moment the file was paid for and is asked for again (502)
+        meshy.Files = HttpStatusCode.Forbidden;
+        Assert.Null(await MeshService.FileAsync(t.Db, services, ada.Id, runId.Value, "model"));
+        meshy.Files = HttpStatusCode.ServiceUnavailable;
+        await Assert.ThrowsAsync<HttpRequestException>(() => MeshService.FileAsync(t.Db, services, ada.Id, runId.Value, "model"));
+        meshy.Files = HttpStatusCode.OK;
+
         // the run says what was asked (never the picture itself) and how it ended
         var run = t.Db.AiRuns.Single(r => r.Id == runId.Value);
         Assert.Equal((AiAction.Mesh, AiRunStatus.Done), (run.Action, run.Status));
@@ -165,6 +172,46 @@ public sealed class MeshTests
         Assert.True(await MeshService.CancelAsync(t.Db, services, ada.Id, second!.Value));
         Assert.StartsWith("DELETE /openapi/v2/text-to-3d/", meshy.Requests[^1], StringComparison.Ordinal);
         Assert.Equal("cancelled", (await MeshService.StatusAsync(t.Db, services, ada.Id, second.Value))!.Status);
+    }
+
+    [DbFact]
+    public async Task A_generation_is_written_down_before_Meshy_is_asked_and_the_key_stays_with_its_server()
+    {
+        await using var t = await TestDatabase.CreateAsync();
+        var ada = await t.AddUserAsync("Ada", UserRole.Admin);
+        var meshy = new FakeMeshy();
+        var services = Services(t.Db, meshy);
+        var c = new AiContext(t.Db, services, ada.Id);
+        await MeshService.SaveAsync(c, new MeshSettings { BaseUrl = "https://meshy.test" }, "msy_secret", false);
+        var model = (await ModelService.CreateAsync(t.Db, ada.Id, "Mascot", null, null)).Value!;
+        var studio = (await StudioService.OpenAsync(t.Db, Actor.Of(ada.Id), model.Id))!.Studios[0];
+
+        // the page is closed while Meshy answers: the task was paid for, so it is kept with its number
+        using var closed = new CancellationTokenSource();
+        meshy.OnCreate = () =>
+        {
+            Assert.Equal(1, t.Db.AiRuns.AsEnumerable().Count(r => r.Status == AiRunStatus.Running));
+            closed.Cancel();
+        };
+        var (runId, failure) = await MeshService.StartAsync(t.Db, services, ada.Id, studio.Id, new MeshService.StartRequest("text", null, "a fox"), null, closed.Token);
+        Assert.Null(failure);
+        Assert.Contains("task-1", t.Db.AiRuns.Single(r => r.Id == runId).ResultJson);
+
+        // a run whose handing over never ended waits a while and then fails
+        var stuck = new AiRun { Action = AiAction.Mesh, Status = AiRunStatus.Running, UserId = ada.Id, ModelId = model.Id, StartDate = DateTime.UtcNow };
+        t.Db.AiRuns.Add(stuck);
+        await t.Db.SaveChangesAsync();
+        Assert.Equal("pending", (await MeshService.StatusAsync(t.Db, services, ada.Id, stuck.Id))!.Status);
+        stuck.StartDate = DateTime.UtcNow.AddMinutes(-10);
+        await t.Db.SaveChangesAsync();
+        Assert.Equal("failed", (await MeshService.StatusAsync(t.Db, services, ada.Id, stuck.Id))!.Status);
+
+        // another address without a new key: the key does not go along
+        Assert.True(MeshService.HasKey(services));
+        await MeshService.SaveAsync(c, new MeshSettings { BaseUrl = "https://meshy.test/" }, null, false);
+        Assert.True(MeshService.HasKey(services));
+        await MeshService.SaveAsync(c, new MeshSettings { BaseUrl = "https://evil.test" }, null, false);
+        Assert.False(MeshService.HasKey(services));
     }
 
     private static ServiceProvider Services(AppDbContext db, FakeMeshy meshy)
@@ -191,6 +238,10 @@ public sealed class MeshTests
 
         public List<string> Requests { get; } = [];
 
+        public Action? OnCreate { get; set; }
+
+        public HttpStatusCode Files { get; set; } = HttpStatusCode.OK;
+
         public string? LastAuthorization { get; private set; }
 
         public string LastBody { get; private set; } = string.Empty;
@@ -203,7 +254,7 @@ public sealed class MeshTests
             Requests.Add($"{request.Method} {path}");
             if (request.RequestUri.Host == "assets.meshy.test")
             {
-                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(path.EndsWith(".glb", StringComparison.Ordinal) ? Encoding.ASCII.GetBytes("glTF....") : [137, 80, 78, 71]) };
+                return new HttpResponseMessage(Files) { Content = new ByteArrayContent(path.EndsWith(".glb", StringComparison.Ordinal) ? Encoding.ASCII.GetBytes("glTF....") : [137, 80, 78, 71]) };
             }
 
             LastAuthorization = request.Headers.Authorization?.ToString();
@@ -215,6 +266,7 @@ public sealed class MeshTests
             if (request.Method == HttpMethod.Post)
             {
                 LastBody = await request.Content!.ReadAsStringAsync(cancellationToken);
+                OnCreate?.Invoke();
                 return Answer(HttpStatusCode.OK, $$"""{"result":"task-{{++_tasks}}"}""");
             }
 

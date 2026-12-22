@@ -29,6 +29,9 @@ public sealed class TestDatabase : IAsyncDisposable
 
     public AppDbContext Db { get; private set; } = null!;
 
+    /// <summary>For a second context on the same database (requests at the same time).</summary>
+    public string ConnectionString => new NpgsqlConnectionStringBuilder(Admin) { Database = _name }.ConnectionString;
+
     /// <summary>A new database; <paramref name="migrate"/> = false leaves it empty (a test of a migration takes it step by step).</summary>
     public static async Task<TestDatabase> CreateAsync(bool migrate = true)
     {
@@ -40,8 +43,7 @@ public sealed class TestDatabase : IAsyncDisposable
             await create.ExecuteNonQueryAsync();
         }
 
-        var connection = new NpgsqlConnectionStringBuilder(Admin) { Database = test._name }.ConnectionString;
-        test.Db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>().UseNpgsql(connection).Options);
+        test.Db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>().UseNpgsql(test.ConnectionString).Options);
         if (migrate)
         {
             await test.Db.Database.MigrateAsync();

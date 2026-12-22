@@ -12,6 +12,11 @@
 
 <partial name="_ModelTabs" model='(Model.Id, "versions", Model.IsOwner)' />
 
+@if (Model.A is not null)
+{
+    <partial name="_Compare" model="Model" />
+}
+
 <div class="mat-list">
     <partial name="_Toolbar" model="Model.Toolbar" />
 
@@ -45,6 +50,7 @@
                         <td class="mat-table__cell-actions">
                             <div class="mat-table__actions">
                                 <a class="mat-btn mat-btn--ghost mat-btn--icon mat-btn--sm" href="/Models/Studio/@Model.Id?version=@v.Id" aria-label="@L["Versions.OpenNamed", v.Name]" data-tip="@L["Versions.Open"]">@Ui.Icon("eye")</a>
+                                <a class="mat-btn mat-btn--ghost mat-btn--icon mat-btn--sm" href="/Models/Versions?id=@Model.Id&amp;a=@v.Id" aria-label="@L["Compare.WithNamed", v.Name]" data-tip="@L["Compare.With"]">@Ui.Icon("compare")</a>
                                 @if (Model.CanEdit)
                                 {
                                     <a class="mat-btn mat-btn--ghost mat-btn--icon mat-btn--sm" href="/Models/Version?modelId=@Model.Id&amp;id=@v.Id" aria-label="@L["Common.EditNamed", v.Name]" data-tip="@L["Common.Edit"]">@Ui.Icon("edit")</a>

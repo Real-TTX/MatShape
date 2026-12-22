@@ -1,5 +1,4 @@
 using System.Text.Json;
-using System.Text.Json.Nodes;
 using MatShape.Data;
 using MatShape.Localization;
 using Microsoft.AspNetCore.Antiforgery;
@@ -10,20 +9,24 @@ namespace MatShape.Services.Models;
 /// The addresses the editor talks to (JSON under <c>/live</c>). Reading is open to the anonymous request on purpose, because a link gives guests a look: what a request
 /// may see is decided by the business layer (the cookie of a person and/or the secret of the link in <c>?t=</c>), and a model that is not theirs answers 404.
 /// Every change needs a signed-in person, the editor right (checked in the business layer) and the anti-forgery token of the page (header <c>RequestVerificationToken</c>).
+/// Requests without an account are counted per address (<see cref="RateLimit"/>).
 /// </summary>
 public static class ModelEndpoints
 {
+    /// <summary>The policy for requests without an account (Program.cs): somebody with a link may look, but not load a large model a thousand times a minute.</summary>
+    public const string RateLimit = "guest";
+
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
     public static void MapModelEndpoints(this IEndpointRouteBuilder app)
     {
-        var live = app.MapGroup("/live");
+        var live = app.MapGroup("/live").RequireRateLimiting(RateLimit);
 
         live.MapGet("/models/{id:long}", async (long id, long? v, HttpContext http, AppDbContext db, CurrentUser me) =>
         {
             var data = await StudioService.OpenAsync(db, ActorOf(http, me), id, v, http.RequestAborted);
             http.Response.Headers.CacheControl = "no-store";
-            return data is null ? Results.NotFound() : Results.Text(EditorJson(data).ToJsonString(), "application/json");
+            return data is null ? Results.NotFound() : Results.Stream(body => WriteEditorAsync(body, data, http.RequestAborted), "application/json");
         }).AllowAnonymous();
 
         live.MapGet("/models/{id:long}/thumbnail", async (long id, HttpContext http, AppDbContext db, CurrentUser me) =>
@@ -56,17 +59,31 @@ public static class ModelEndpoints
         {
             var revision = await StudioService.RevisionAsync(db, ActorOf(http, me), id, http.RequestAborted);
             http.Response.Headers.CacheControl = "no-store";
-            return revision is { } r ? Results.Json(new { revision = r.Revision, by = r.By }, Json) : Results.NotFound();
+            return revision is { } r
+                ? Results.Json(new { revision = r.Revision, by = r.By, tabs = await StudioService.TabsAsync(db, r.ModelId, http.RequestAborted) }, Json)
+                : Results.NotFound();
         }).AllowAnonymous();
 
-        live.MapPut("/studios/{id:long}", async (long id, SaveRequest body, HttpContext http, AppDbContext db, CurrentUser me) =>
+        live.MapPut("/studios/{id:long}", async (long id, HttpContext http, AppDbContext db, CurrentUser me) =>
         {
-            var content = body.Content.ValueKind == JsonValueKind.Undefined ? null : body.Content.GetRawText();
-            var result = await StudioService.SaveAsync(db, me.RequiredId, id, body.Revision, content ?? string.Empty, http.RequestAborted);
+            // read by hand: a content that is too large gets a clear answer before megabytes of it are parsed
+            var (body, size) = await ReadBodyAsync(http.Request, http.RequestAborted);
+            if (body is null)
+            {
+                return TooLarge(size);
+            }
+
+            if (SaveRequest.Read(body) is not { } request)
+            {
+                return Results.BadRequest();
+            }
+
+            var result = await StudioService.SaveAsync(db, me.RequiredId, id, request.Revision, request.Content, http.RequestAborted);
             return result.Status switch
             {
                 SaveStatus.Saved => Results.Json(new { revision = result.Revision }, Json),
-                SaveStatus.Conflict => Results.Text(new JsonObject { ["revision"] = result.Revision, ["content"] = JsonNode.Parse(result.Content!) }.ToJsonString(), "application/json", statusCode: StatusCodes.Status409Conflict),
+                SaveStatus.Conflict => Results.Text($"{{\"revision\":{result.Revision},\"by\":{JsonSerializer.Serialize((await StudioService.RevisionAsync(db, ActorOf(http, me), id, http.RequestAborted))?.By)},\"content\":{result.Content}}}", "application/json", statusCode: StatusCodes.Status409Conflict),
+                SaveStatus.TooLarge => TooLarge(result.Size),
                 SaveStatus.Invalid => Results.Json(new { error = result.Problem }, Json, statusCode: StatusCodes.Status422UnprocessableEntity),
                 _ => Results.NotFound(),
             };
@@ -94,8 +111,8 @@ public static class ModelEndpoints
         {
             var rows = await VersionService.RecentAsync(db, ActorOf(http, me), id, 50, http.RequestAborted);
             http.Response.Headers.CacheControl = "no-store";
-            return rows is null ? Results.NotFound() : Results.Json(rows.Select(r => new { r.Id, r.Name, r.Description, r.CreatedBy, r.CreateDate }), Json);
-        }).AllowAnonymous();
+            return rows is null ? Results.NotFound() : Results.Json(rows.Select(r => new { r.Id, r.Name, r.Description, r.CreatedBy, r.CreateDate, r.Studios, r.Features }), Json);
+        });
 
         live.MapPost("/models/{id:long}/versions", async (long id, VersionRequest body, HttpContext http, AppDbContext db, CurrentUser me) =>
         {
@@ -104,6 +121,29 @@ public static class ModelEndpoints
                 : created.Ok ? Results.Json(new { created.Value!.Id, created.Value.Name }, Json)
                 : Results.Json(new { error = created.Error }, Json, statusCode: StatusCodes.Status422UnprocessableEntity);
         }).AddEndpointFilter(Antiforgery);
+
+        // ---- the history: every saved change (for the people of the model; the link shows nothing of it) ----
+        live.MapGet("/models/{id:long}/history", async (long id, long? studio, int? page, int? size, HttpContext http, AppDbContext db, CurrentUser me) =>
+        {
+            var (number, take) = (Math.Max(1, page ?? 1), Math.Clamp(size ?? 50, 1, 200));
+            var list = await HistoryService.ListAsync(db, ActorOf(http, me), id, new HistoryQuery(studio), number, take, http.RequestAborted);
+            http.Response.Headers.CacheControl = "no-store";
+            return list is null
+                ? Results.NotFound()
+                : Results.Json(new { items = list.Rows.Select(r => HistoryJson(r, me)), page = number, size = take, total = list.Total, more = (long)number * take < list.Total }, Json);
+        });
+
+        live.MapGet("/models/{id:long}/history/{change:long}", async (long id, long change, HttpContext http, AppDbContext db, CurrentUser me) =>
+        {
+            var state = await HistoryService.StateAsync(db, ActorOf(http, me), id, change, http.RequestAborted);
+            http.Response.Headers.CacheControl = "no-store";
+            return state is null
+                ? Results.NotFound()
+                : Results.Text($"{{\"change\":{JsonSerializer.Serialize(HistoryJson(state.Row, me), Json)},\"content\":{state.Content}}}", "application/json");
+        });
+
+        live.MapPost("/models/{id:long}/history/{change:long}/restore", async (long id, long change, HttpContext http, AppDbContext db, CurrentUser me) =>
+            Answer(await HistoryService.RestoreAsync(db, me.RequiredId, id, change, http.RequestAborted))).AddEndpointFilter(Antiforgery);
     }
 
     /// <summary>The person of the cookie (if any) and the secret of the link (if one is given).</summary>
@@ -113,34 +153,83 @@ public static class ModelEndpoints
         return Guid.TryParse(http.Request.Query["t"], out var token) ? actor.WithLink(token) : actor;
     }
 
-    /// <summary>The model as the editor reads it; the content of each Part Studio is put in as JSON (it was checked when it was saved).</summary>
-    public static JsonObject EditorJson(EditorData data)
+    /// <summary>
+    /// The model as the editor reads it, written straight to the answer: the content of each Part Studio is JSON already (it was checked when it was saved), it is neither parsed nor held in
+    /// memory a second time. <c>limits</c> tells the editor what the server takes, so it can refuse a file before the work is done.
+    /// </summary>
+    public static async Task WriteEditorAsync(Stream body, EditorData data, CancellationToken ct)
     {
-        var studios = new JsonArray();
-        foreach (var s in data.Studios)
+        await using var json = new Utf8JsonWriter(body, Writer);
+        json.WriteStartObject();
+        json.WriteNumber("id", data.Id);
+        json.WriteString("name", data.Name);
+        json.WriteString("units", data.Units);
+        json.WriteString("role", data.Role.ToString().ToLowerInvariant());
+        json.WriteBoolean("canEdit", data.CanEdit);
+        if (data.VersionId is { } version)
         {
-            studios.Add(new JsonObject
-            {
-                ["id"] = s.Id,
-                ["name"] = s.Name,
-                ["position"] = s.Position,
-                ["revision"] = s.Revision,
-                ["content"] = JsonNode.Parse(s.Content),
-            });
+            json.WriteNumber("versionId", version);
+        }
+        else
+        {
+            json.WriteNull("versionId");
         }
 
-        return new JsonObject
+        json.WriteString("versionName", data.VersionName);
+        json.WriteStartObject("limits");
+        json.WriteNumber("content", StudioContent.MaxBytes);
+        json.WriteNumber("features", StudioContent.MaxFeatures);
+        json.WriteNumber("tabs", StudioService.MaxTabs);
+        json.WriteEndObject();
+        json.WriteStartArray("studios");
+        foreach (var studio in data.Studios)
         {
-            ["id"] = data.Id,
-            ["name"] = data.Name,
-            ["units"] = data.Units,
-            ["role"] = data.Role.ToString().ToLowerInvariant(),
-            ["canEdit"] = data.CanEdit,
-            ["versionId"] = data.VersionId,
-            ["versionName"] = data.VersionName,
-            ["studios"] = studios,
-        };
+            WriteStudio(json, studio);
+            await json.FlushAsync(ct);
+        }
+
+        json.WriteEndArray();
+        json.WriteEndObject();
+        await json.FlushAsync(ct);
     }
+
+    private static readonly JsonWriterOptions Writer = new() { Encoder = StudioLinks.Relaxed.Encoder };
+
+    private static void WriteStudio(Utf8JsonWriter json, StudioData studio)
+    {
+        json.WriteStartObject();
+        json.WriteNumber("id", studio.Id);
+        json.WriteString("name", studio.Name);
+        json.WriteNumber("position", studio.Position);
+        json.WriteNumber("revision", studio.Revision);
+        if (studio.Problem is not null)
+        {
+            // a tab of an old version this app cannot read: the page says so instead of showing an empty one
+            json.WriteString("problem", Text.T("Versions.Unreadable", studio.Name));
+        }
+
+        json.WritePropertyName("content");
+        json.WriteRawValue(studio.Content, skipInputValidation: true);
+        json.WriteEndObject();
+    }
+
+    /// <summary>A step of the history for a script: what changed as data (<c>summary</c>) and as one line in the language of the person (<c>text</c>).</summary>
+    private static object HistoryJson(HistoryRow r, CurrentUser me) => new
+    {
+        r.Id,
+        r.StudioId,
+        studio = r.StudioName,
+        r.StudioDeleted,
+        r.Revision,
+        kind = r.Kind.ToString().ToLowerInvariant(),
+        r.By,
+        start = r.StartDate,
+        date = r.SavedDate,
+        text = DiffText.Line(r.Summary, r.Kind, at => Dates.Stamp(at, me.TimeZone)),
+        details = r.Summary.Items.Select(i => new { text = DiffText.Short(i), values = i.Values.Select(v => DiffText.Value(v, DiffText.Scope(i))) }),
+        r.Summary.More,
+        r.Current,
+    };
 
     private static IResult Answer(Outcome<StudioData> outcome)
     {
@@ -154,15 +243,46 @@ public static class ModelEndpoints
             return Results.Json(new { error = outcome.Error }, Json, statusCode: StatusCodes.Status422UnprocessableEntity);
         }
 
-        var s = outcome.Value!;
-        return Results.Text(new JsonObject
+        return Results.Stream(
+            async body =>
+            {
+                await using var json = new Utf8JsonWriter(body, Writer);
+                WriteStudio(json, outcome.Value!);
+                await json.FlushAsync();
+            },
+            "application/json");
+    }
+
+    /// <summary>413 with what the server takes and what was sent, both in bytes: the editor can say how much too large the Part Studio is.</summary>
+    private static IResult TooLarge(long size)
+        => Results.Json(new { error = StudioContent.TooLarge, limit = StudioContent.MaxBytes, size, message = Text.T("Studios.TooLarge", Megabytes(size), Megabytes(StudioContent.MaxBytes)) }, Json,
+            statusCode: StatusCodes.Status413PayloadTooLarge);
+
+    private static string Megabytes(long bytes) => (bytes / 1_000_000d).ToString("0.0", Languages.UiCulture(Languages.Current));
+
+    /// <summary>The body of a save, or <c>null</c> with its size when no content of an allowed size can be in it.</summary>
+    private static async Task<(byte[]? Body, long Size)> ReadBodyAsync(HttpRequest request, CancellationToken ct)
+    {
+        // the content and a little around it (the revision)
+        const int max = StudioContent.MaxBytes + 1000;
+        if (request.ContentLength > max)
         {
-            ["id"] = s.Id,
-            ["name"] = s.Name,
-            ["position"] = s.Position,
-            ["revision"] = s.Revision,
-            ["content"] = JsonNode.Parse(s.Content),
-        }.ToJsonString(), "application/json");
+            return (null, request.ContentLength.Value);
+        }
+
+        using var buffer = new MemoryStream((int)(request.ContentLength ?? 0));
+        var chunk = new byte[81920];
+        int read;
+        while ((read = await request.Body.ReadAsync(chunk, ct)) > 0)
+        {
+            buffer.Write(chunk, 0, read);
+            if (buffer.Length > max)
+            {
+                return (null, buffer.Length);
+            }
+        }
+
+        return (buffer.ToArray(), buffer.Length);
     }
 
     /// <summary>A change needs a signed-in person and the anti-forgery token of the page (another site cannot post with the cookie of a person).</summary>
@@ -186,7 +306,26 @@ public static class ModelEndpoints
         return await next(context);
     }
 
-    public sealed record SaveRequest(long Revision, JsonElement Content);
+    /// <summary>What a save sends: <c>{ "revision": 12, "content": { ... } }</c>. The content stays the text the browser wrote.</summary>
+    public sealed record SaveRequest(long Revision, string Content)
+    {
+        public static SaveRequest? Read(byte[] body)
+        {
+            try
+            {
+                using var document = JsonDocument.Parse(body);
+                var root = document.RootElement;
+                return root.ValueKind == JsonValueKind.Object && root.TryGetProperty("revision", out var revision) && revision.ValueKind == JsonValueKind.Number && revision.TryGetInt64(out var number)
+                    ? new SaveRequest(number, root.TryGetProperty("content", out var content) ? content.GetRawText() : string.Empty)
+                    : null;
+            }
+            catch (Exception ex) when (ex is JsonException or InvalidOperationException)
+            {
+                // the second one: bytes that are no UTF-8
+                return null;
+            }
+        }
+    }
 
     /// <summary>A name; when a tab is added also its kind: null (a Part Studio), "drawing" or "assembly".</summary>
     public sealed record NameRequest(string? Name, string? Kind = null);

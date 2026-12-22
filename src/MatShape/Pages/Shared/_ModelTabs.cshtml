@@ -1,6 +1,6 @@
 @model (long Id, string Active, bool IsOwner)
 @*
-    The areas of one model (UI rule: an entity with several areas has tabs): General, People and Link belong to the owner, Versions to everybody who sees the model.
+    The areas of one model (UI rule: an entity with several areas has tabs): General, People and Link belong to the owner, Versions and History to everybody the model is shared with.
     Each tab is a page of its own.
 *@
 <ms-tabs label="@L["Models.One"]">
@@ -11,4 +11,5 @@
         <ms-tab href="/Models/Share?id=@Model.Id" active="@(Model.Active == "share")">@L["Models.Tab.Sharing"]</ms-tab>
     }
     <ms-tab href="/Models/Versions?id=@Model.Id" active="@(Model.Active == "versions")">@L["Models.Tab.Versions"]</ms-tab>
+    <ms-tab href="/Models/History?id=@Model.Id" active="@(Model.Active == "history")">@L["Models.Tab.History"]</ms-tab>
 </ms-tabs>

@@ -156,6 +156,11 @@ public static class MeshyClient
         }
 
         using var response = await http.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, ct);
+        if (response.StatusCode is HttpStatusCode.RequestTimeout or HttpStatusCode.TooManyRequests or >= HttpStatusCode.InternalServerError)
+        {
+            throw new HttpRequestException("Meshy cannot be reached", null, response.StatusCode);
+        }
+
         if (!response.IsSuccessStatusCode || response.Content.Headers.ContentLength > MaxDownload)
         {
             return null;
@@ -182,11 +187,7 @@ public static class MeshyClient
     public static string ErrorOf(HttpStatusCode status, string body)
     {
         var message = Read(body, root => Str(root, "message")) ?? string.Empty;
-        if (message.Length > 300)
-        {
-            message = message[..300];
-        }
-
+        message = Text.Cut(message, 300);
         return status switch
         {
             HttpStatusCode.Unauthorized => Text.T("Ai.Mesh.Error.Key"),

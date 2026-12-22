@@ -8,8 +8,8 @@
     "de": "Exportieren"
   },
   "Data.Export.Text": {
-    "en": "Everything MatShape keeps about you in one JSON file: your account and settings, projects, tasks with sub-tasks and comments, labels, keywords, teams, webhooks, devices and sessions – without passwords, tokens or keys.",
-    "de": "Alles, was MatShape über dich speichert, in einer JSON-Datei: Konto und Einstellungen, Projekte, Aufgaben mit Unteraufgaben und Kommentaren, Labels, Schlüsselwörter, Teams, Webhooks, Geräte und Sitzungen – ohne Passwörter, Tokens oder Schlüssel."
+    "en": "Everything MatShape keeps about you in one JSON file: your account and settings, folders, models with every Part Studio, version and the list of changes (also the ones in the trash), who you share them with, your requests to the AI and your sessions – without passwords or keys.",
+    "de": "Alles, was MatShape über dich speichert, in einer JSON-Datei: Konto und Einstellungen, Ordner, Modelle mit allen Part Studios, Versionen und der Liste der Änderungen (auch die im Papierkorb), mit wem du sie teilst, deine Anfragen an die KI und deine Sitzungen – ohne Passwörter oder Schlüssel."
   },
   "Data.Export.Button": {
     "en": "Download (JSON)",
@@ -20,8 +20,8 @@
     "de": "Konto löschen"
   },
   "Data.Delete.Text": {
-    "en": "Deletes your account for good: your projects, tasks, labels, keywords, webhooks and comments. Team projects stay with the team; a team without other members goes. This cannot be undone – download your data first if you want to keep it.",
-    "de": "Löscht dein Konto endgültig: deine Projekte, Aufgaben, Labels, Schlüsselwörter, Webhooks und Kommentare. Team-Projekte bleiben beim Team; ein Team ohne weitere Mitglieder wird gelöscht. Das lässt sich nicht rückgängig machen – lade deine Daten vorher herunter, wenn du sie behalten willst."
+    "en": "Deletes your account for good: your models with all their Part Studios, versions and their history, also the ones in the trash and for the people you share them with, and your folders. What you changed in models of others stays there without your name. This cannot be undone – download your data first if you want to keep it.",
+    "de": "Löscht dein Konto endgültig: deine Modelle mit allen Part Studios, Versionen und ihrem Verlauf, auch die im Papierkorb und auch für die Personen, mit denen du sie teilst, und deine Ordner. Was du in Modellen anderer geändert hast, bleibt dort ohne deinen Namen. Das lässt sich nicht rückgängig machen – lade deine Daten vorher herunter, wenn du sie behalten willst."
   },
   "Data.Delete.Password": {
     "en": "Your password",

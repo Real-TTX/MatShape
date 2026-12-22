@@ -54,6 +54,9 @@ export function uid(prefix = '') {
 
 export const clone = value => (value === undefined ? undefined : JSON.parse(JSON.stringify(value)));
 
+/** A name cut to a length, never through the middle of a character (an emoji is two code units; the server refuses half of one). */
+export const cut = (text, max) => text.slice(0, max).replace(/[\uD800-\uDBFF]$/, '');
+
 export const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 
 /** A number for people: up to 4 places, no trailing zeros, the decimal sign of the page language. */
@@ -70,25 +73,36 @@ export function length(mm, unit) {
   return fmt(mm / (UNITS[unit] || 1), 4) + ' ' + unit;
 }
 
+const tokenField = () => document.querySelector('[data-page-token] input[name="__RequestVerificationToken"]');
+
 /** The anti-forgery token of the page (the forms of the layout carry it). */
 export function token() {
-  return document.querySelector('[data-page-token] input[name="__RequestVerificationToken"]')?.value || '';
+  return tokenField()?.value || '';
 }
 
-/** A JSON request; throws an error with .status for an answer that is not 2xx (and .body with the parsed answer when there is one). */
+/** A fresh token for the requests after this one (the old one ran out: net.js). */
+export function setToken(value) {
+  const field = tokenField();
+  if (field) field.value = value;
+}
+
+/** A JSON request (a text is sent as the JSON it is); throws an error with .status for an answer that is not 2xx (and .body with the parsed answer when there is one, .after with the
+    pause in ms the server asks for). options: signal, keepalive, seen(response). */
 export async function request(method, url, body, options = {}) {
   const headers = { Accept: 'application/json' };
   if (method !== 'GET') headers.RequestVerificationToken = token();
   let payload;
   if (body instanceof Blob || body instanceof ArrayBuffer) { payload = body; headers['Content-Type'] = 'application/octet-stream'; }
-  else if (body !== undefined) { payload = JSON.stringify(body); headers['Content-Type'] = 'application/json'; }
-  const response = await fetch(url, { method, headers, body: payload, credentials: 'same-origin', cache: 'no-store', signal: options.signal });
+  else if (body !== undefined) { payload = typeof body === 'string' ? body : JSON.stringify(body); headers['Content-Type'] = 'application/json'; }
+  const response = await fetch(url, { method, headers, body: payload, credentials: 'same-origin', cache: 'no-store', signal: options.signal, keepalive: options.keepalive || undefined });
+  options.seen?.(response);
   const type = response.headers.get('Content-Type') || '';
   const data = type.includes('json') ? await response.json().catch(() => null) : null;
   if (!response.ok) {
     const error = new Error('HTTP ' + response.status);
     error.status = response.status;
     error.body = data;
+    error.after = Number(response.headers.get('Retry-After')) * 1000 || 0;
     throw error;
   }
   return data;
@@ -118,9 +132,9 @@ export function download(name, data, type) {
   setTimeout(() => URL.revokeObjectURL(url), 2000);
 }
 
-/** A file name from a name: letters, digits, dash, underscore. */
+/** A file name from a name: the letters of every language, digits, dash, underscore and dot; what a file system does not allow is left out. */
 export function fileName(name, ext) {
-  const base = (name || 'model').normalize('NFKD').replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '-') || 'model';
+  const base = (name || '').normalize('NFC').replace(/[^\p{L}\p{M}\p{N}_\-. ]+/gu, ' ').trim().replace(/^\.+|\.+$/g, '').trim().replace(/\s+/g, '-').slice(0, 120) || 'model';
   return base + '.' + ext;
 }
 
@@ -129,4 +143,14 @@ export function swatch(color, cls = 'ms-swatch-dot') {
   const dot = el('span', { class: cls, 'aria-hidden': 'true' });
   dot.style.backgroundColor = color;
   return dot;
+}
+
+/** Small settings kept on this device (the hidden parts of a tab, the colours of the view ...); storage off or full: they are forgotten, nothing else. */
+export function readLocal(key) { try { return JSON.parse(localStorage.getItem('ms.' + key) || 'null'); } catch { return null; } }
+
+export function writeLocal(key, value) {
+  try {
+    if (value === null) localStorage.removeItem('ms.' + key);
+    else localStorage.setItem('ms.' + key, JSON.stringify(value));
+  } catch { /* storage full or off */ }
 }

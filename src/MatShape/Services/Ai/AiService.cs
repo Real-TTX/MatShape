@@ -1,13 +1,15 @@
 using System.Text.Json;
 using MatShape.Data;
 using MatShape.Localization;
+using MatShape.Services.Models;
 using Microsoft.EntityFrameworkCore;
 
 namespace MatShape.Services.Ai;
 
 /// <summary>
 /// One call of the AI with the boundary around it: switched on, the brake per address, the token budgets (all checked before anything is sent), the transport (the active profile, or the
-/// profile being tested), one JSON object as the answer, read leniently, at most two nudges when the answer has another shape. Every step is written to the run.
+/// profile being tested), one JSON object as the answer, read leniently, at most two nudges when the answer has another shape. Every step is written to the run, but never the model of the
+/// person: the log is for administrators, who have no right to see it.
 /// </summary>
 public static class AiService
 {
@@ -19,8 +21,13 @@ public static class AiService
         public const string Failed = "failed";
     }
 
-    /// <summary>What a run is asked: the action, the messages (system first), the field the JSON answer must have, what it works on, who asks and from where.</summary>
-    public sealed record Call(AiAction Action, IReadOnlyList<AiMessage> Messages, string RequiredField, long? ModelId, long? StudioId, long? UserId, string? Address, string? Prompt, long? ProfileId = null);
+    /// <summary>
+    /// What a run is asked: the action, the messages (system first), the field the JSON answer must have, what it works on, who asks and from where. <c>Log</c> makes of a message what the
+    /// log of the runs keeps of it (without the content of the model).
+    /// </summary>
+    public sealed record Call(
+        AiAction Action, IReadOnlyList<AiMessage> Messages, string RequiredField, long? ModelId, long? StudioId, long? UserId, string? Address, string? Prompt, long? ProfileId = null,
+        Func<string, string>? Log = null);
 
     public sealed record Outcome(AiRun Run, JsonElement? Result, string? Error, string? Code = null)
     {
@@ -29,6 +36,43 @@ public static class AiService
 
     /// <summary>One way to reach a model.</summary>
     public sealed record Transport(string Name, string Model, Func<AiRequest, CancellationToken, Task<AiResponse>> Complete);
+
+    /// <summary>The key of the lock that lets one run after the other check the limits.</summary>
+    private const long LimitLock = 7_305_110_015;
+
+    /// <summary>
+    /// Checks the limits and writes the run down as running, both under one lock: of ten requests that arrive together only as many get through as the limits allow, and the ones under way
+    /// count. The sentence of the limit that is reached (the run is then not saved), or null.
+    /// </summary>
+    internal static async Task<string?> ReserveAsync(AppDbContext db, AiRun run, Func<Task<string?>> limit, CancellationToken ct)
+    {
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock({LimitLock})", ct);
+        if (await limit() is { } reason)
+        {
+            return reason;
+        }
+
+        db.AiRuns.Add(run);
+        await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
+        return null;
+    }
+
+    /// <summary>
+    /// Models are removed for good: what the AI was asked and answered about them goes with them. The runs stay as numbers (who, when, how many tokens), or deleting a model would give its
+    /// owner a new budget.
+    /// </summary>
+    internal static async Task ForgetModelsAsync(AppDbContext db, IReadOnlyCollection<long> modelIds, CancellationToken ct)
+    {
+        await db.AiRunSteps.Where(s => db.AiRuns.Any(r => r.Id == s.AiRunId && r.ModelId != null && modelIds.Contains(r.ModelId.Value))).ExecuteDeleteAsync(ct);
+        await db.AiRuns.Where(r => r.ModelId != null && modelIds.Contains(r.ModelId.Value)).ExecuteUpdateAsync(s => s
+            .SetProperty(r => r.ModelId, (long?)null)
+            .SetProperty(r => r.StudioId, (long?)null)
+            .SetProperty(r => r.Prompt, (string?)null)
+            .SetProperty(r => r.Error, (string?)null)
+            .SetProperty(r => r.ResultJson, "{}"), ct);
+    }
 
     public static async Task<Outcome> RunAsync(AppDbContext db, IServiceProvider services, Call call, CancellationToken ct = default)
     {
@@ -44,16 +88,16 @@ public static class AiService
             AddressHash = call.Address is null ? null : limiter.Hash(call.Address),
             StartDate = now,
             CreateUserId = call.UserId,
-            Prompt = call.Prompt is { Length: > 4000 } p ? p[..4000] : call.Prompt,
+            Prompt = call.Prompt is { } p ? Text.Kept(p, 4000) : null,
         };
         db.AiRuns.Add(run);
         var number = 0;
-        void Step(AiStepKind kind, string text) => run.Steps.Add(new AiRunStep { Kind = kind, Text = text.Length > 60_000 ? text[..60_000] : text, Number = ++number, OccurredDate = DateTime.UtcNow, CreateUserId = call.UserId });
+        void Step(AiStepKind kind, string text) => run.Steps.Add(new AiRunStep { Kind = kind, Text = Text.Kept(text, 60_000), Number = ++number, OccurredDate = DateTime.UtcNow, CreateUserId = call.UserId });
 
         async Task<Outcome> End(AiRunStatus status, string? error, string? code = null, JsonElement? result = null)
         {
             run.Status = status;
-            run.Error = error is { Length: > 2000 } e ? e[..2000] : error;
+            run.Error = error is null ? null : Text.Kept(error, 2000);
             run.EndDate = DateTime.UtcNow;
             if (error is not null)
             {
@@ -75,11 +119,6 @@ public static class AiService
             return await End(AiRunStatus.LimitReached, Text.T("Ai.Limit.Minute"), Codes.Limit);
         }
 
-        if (await BudgetReasonAsync(db, settings, call.UserId, now, ct) is { } budget)
-        {
-            return await End(AiRunStatus.LimitReached, budget, Codes.Limit);
-        }
-
         var transport = await TransportAsync(db, services, settings, call.ProfileId, ct);
         if (transport is null)
         {
@@ -89,7 +128,17 @@ public static class AiService
         run.ProfileName = transport.Name;
         run.Model = transport.Model;
         var messages = call.Messages.ToList();
-        Step(AiStepKind.Message, string.Join("\n\n---\n\n", messages.Select(m => $"[{m.Role}]\n{m.Content}" + AttachmentLine(m))));
+
+        // what is sent counts from now on, not only when the answer is there: requests at the same time see each other, and one that is broken off was paid for too
+        var reserved = TokenEstimate.Of(messages);
+        (run.PromptTokens, run.TokensEstimated) = (reserved, true);
+        if (await ReserveAsync(db, run, () => BudgetReasonAsync(db, settings, call.UserId, now, ct), ct) is { } budget)
+        {
+            (run.PromptTokens, run.TokensEstimated) = (0, false);
+            return await End(AiRunStatus.LimitReached, budget, Codes.Limit);
+        }
+
+        Step(AiStepKind.Message, string.Join("\n\n---\n\n", messages.Select(m => $"[{m.Role}]\n{(call.Log is null ? m.Content : call.Log(m.Content))}" + AttachmentLine(m))));
 
         try
         {
@@ -97,9 +146,10 @@ public static class AiService
             {
                 var response = await transport.Complete(new AiRequest { Messages = messages, Json = true, MaxTokens = settings.MaxTokens }, ct);
                 var estimated = response.PromptTokens == 0 && response.CompletionTokens == 0;
-                run.PromptTokens += estimated ? TokenEstimate.Of(messages) : response.PromptTokens;
+                run.PromptTokens += (estimated ? TokenEstimate.Of(messages) : response.PromptTokens) - reserved;
                 run.CompletionTokens += estimated ? TokenEstimate.Of(response.Text) : response.CompletionTokens;
-                run.TokensEstimated |= estimated;
+                run.TokensEstimated = estimated || (attempt > 0 && run.TokensEstimated);
+                reserved = 0;
                 if (!response.Ok)
                 {
                     return await End(AiRunStatus.Error, response.Error ?? Text.T("Ai.NoAnswer"), Codes.Failed);
@@ -114,7 +164,9 @@ public static class AiService
                 var obj = LenientJson.FirstObject(response.Text);
                 if (obj is { } o && o.TryGetProperty(call.RequiredField, out _))
                 {
-                    run.ResultJson = JsonSerializer.Serialize(o);
+                    // the database refuses some texts JSON allows: what the person gets does not depend on the log
+                    var json = JsonSerializer.Serialize(o);
+                    run.ResultJson = StudioContent.CheckCharacters(json) is null ? json : "{}";
                     return await End(AiRunStatus.Done, null, null, o);
                 }
 
@@ -166,12 +218,12 @@ public static class AiService
         return null;
     }
 
-    /// <summary>The transport of a call: the profile with this id (the one being tested, active or not), else the active profile; null when it is not complete (no key, not signed in).</summary>
     /// <summary>For the log of a run: the names, types and sizes of the attachments of a message (never their content).</summary>
     private static string AttachmentLine(AiMessage m) => m.Attachments.Count == 0
         ? string.Empty
         : "\n[attachments: " + string.Join(", ", m.Attachments.Select(a => $"{a.Name} ({a.MediaType}, {a.Data.Length * 3 / 4 / 1024} KB)")) + "]";
 
+    /// <summary>The transport of a call: the profile with this id (the one being tested, active or not), else the active profile; null when it is not complete (no key, not signed in).</summary>
     public static async Task<Transport?> TransportAsync(AppDbContext db, IServiceProvider services, AiSettings settings, long? profileId, CancellationToken ct)
     {
         var profile = profileId is { } wanted

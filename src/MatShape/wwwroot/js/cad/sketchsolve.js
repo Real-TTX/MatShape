@@ -1,489 +1,413 @@
 /* MatShape – the constraint solver of a sketch (like the sketcher of OnShape).
-   The unknowns are the numbers of the entities (the ends of lines, centres, radii, the angles of arcs). Every constraint and every dimension is one or two equations
-   (residuals that are 0 when it holds). The solver moves the geometry as little as possible until every equation holds (Levenberg-Marquardt, the Jacobian by
-   finite differences, dense normal equations – a sketch has tens to a few hundred unknowns). The analysis then tells, from the rank of the equations,
-   which numbers are still free (blue), which are fully defined (black) and which constraints contradict the others or are redundant (red).
+   The unknowns are the numbers of the entities (the ends of lines, centres, radii, the angles of arcs). Every constraint and every dimension is one or more equations
+   (sketcheq.js: the kinds, the references, the equations; lsq.js: the numbers). The solver moves the geometry as little as possible until every equation holds. What has
+   nothing to do with each other is solved on its own, and what holds already is not touched. Lines, arcs and tangents keep the side and the way round they have.
 
-   A constraint: { id, type, refs: [ref, ref], value?, at?, off?, driven? } (driven: a dimension that only shows the value, like OnShape's driven dimensions). A ref to a point: { e: entityId, k: 'a'|'b'|'c'|'s'|'e'|'p' } (s / e: start / end of an arc;
-   { e: 'origin', k: 'p' } is the origin of the sketch); a ref to a curve: { e: entityId }. value is an expression (dimensions). */
+   The analysis tells from the rank of the equations what is still free (blue), what is fully defined (black) and what is wrong (red):
+     conflict    the constraint contradicts others or cannot be met. It is shown but NOT applied: the geometry keeps to the others instead of tearing apart in a compromise.
+                 Of the ones that fight each other the size that was changed just now is left out, else the newest (the last in the list); explainConflicts names the whole set.
+     redundant   it holds, but only says what others say already. That is fine (state ok); a new dimension like that is better shown as a driven one.
 
-export const ORIGIN = 'origin';
+   While dragging, SketchDrag keeps the equations between the moves; solveSketch with drag does one such move. */
 
-/** The kinds of constraints and dimensions; dimension: has a value. */
-export const CONSTRAINTS = {
-  coincident: { glyph: '•' },
-  onCurve: { glyph: '•' },
-  horizontal: { glyph: 'H' },
-  vertical: { glyph: 'V' },
-  parallel: { glyph: '∥' },
-  perpendicular: { glyph: '⊥' },
-  tangent: { glyph: 'T' },
-  equal: { glyph: '=' },
-  concentric: { glyph: '◎' },
-  midpoint: { glyph: 'M' },
-  fix: { glyph: '⚓' },
-  symmetric: { glyph: '⇆' },
-  distance: { dimension: true },
-  hdistance: { dimension: true },
-  vdistance: { dimension: true },
-  length: { dimension: true },
-  radius: { dimension: true },
-  diameter: { dimension: true },
-  angle: { dimension: true, angle: true },
-  arclength: { dimension: true },
-  width: { dimension: true },
-  height: { dimension: true },
-};
+import { follow, gradient, groups, minimize, spaceOf, Structure, worst } from './lsq.js';
+import { CONSTRAINTS, Joints, ORIGIN, System, cornerOf, equations, keepLength, pointAt, pointKeys, pull, valuesOf } from './sketcheq.js';
+import { TAU, dist, dot, isRound, sub, sweepOf } from './sketchcurves.js';
 
-/** The points an entity offers to constraints. */
-export function pointKeys(e) {
-  switch (e.t) {
-    case 'line': case 'rect': return ['a', 'b'];
-    case 'circle': case 'polygon': return ['c'];
-    case 'arc': return ['c', 's', 'e'];
-    case 'point': return ['p'];
-    case 'spline': return ['a', 'b'];
-    case 'ellipse': return ['c'];
-    default: return [];
+export { CONSTRAINTS, ORIGIN, pointKeys, valuesOf } from './sketcheq.js';
+
+const STILL = 1e-9;        // an equation this near to 0 (mm) holds: nothing has to move
+const MET = 1e-6;          // farther away than this after solving: it does not hold
+
+// ---- the problem -----------------------------------------------------------------------------------------------------------------------------
+
+/** The constraints of a sketch as equations: { sys, parts: [{ c, rows, vars, dim, goal, now, turns }], errors }. */
+function problemOf(entities, constraints, evaluate, { flip = [], before = null } = {}) {
+  const then = before ? thenOf(entities, before) : entities, sys = new System(then), moves = movesOf(sys, then, entities), joints = new Joints(constraints), parts = [], errors = [];
+  for (const c of constraints || []) {
+    if (c.driven) continue;                    // it shows what the geometry measures and holds nothing
+    const kind = CONSTRAINTS[c.type];
+    let value = 0;
+    if (kind?.dimension) {
+      try { value = evaluate(c); } catch (error) { errors.push({ id: c.id, reason: 'value', error }); continue; }
+      const fits = c.type === 'cpattern' ? Number.isFinite(value) && value !== 0 : kind.angle ? value >= 0 && value <= 180 : value > 0 && value < Infinity;
+      if (!fits) { errors.push({ id: c.id, reason: 'value' }); continue; }
+    }
+    const dim = { v: value }, e = equations(sys, c, dim, joints, flip.includes(c.id));
+    if (e.error) { errors.push({ id: c.id, reason: e.error }); continue; }
+    parts.push({ c, rows: e.rows, vars: [...new Set(e.rows.flatMap(r => r.vars))], dim, goal: value, now: (flip.includes(c.id) ? -1 : 1) * (e.now ?? value), turns: e.turns || [] });
   }
+  return { sys, parts, moves, errors };
 }
-
-const isLine = e => e?.t === 'line';
-const isRound = e => e && (e.t === 'circle' || e.t === 'arc' || e.t === 'polygon');
-
-// ---- the unknowns ---------------------------------------------------------------------------------------------------------
-
-class System {
-  constructor(entities) {
-    this.entities = entities;
-    this.byId = new Map(entities.map(e => [e.id, e]));
-    this.slots = new Map();
-    this.x = [];
-    this.owner = [];
-    // geometry taken from the model (use: true, like "Use" / "Intersect" of OnShape) is fixed: its numbers are no unknowns, so a big cut does not slow the solver
-    this.fixed = new Set();
-    const add = (e, name, value) => { if (e.use) this.fixed.add(this.x.length); this.slots.set(e.id + '.' + name, this.x.length); this.x.push(value); this.owner.push(e.id); };
-    for (const e of entities) {
-      if (e.t === 'line' || e.t === 'rect') { add(e, 'ax', e.a[0]); add(e, 'ay', e.a[1]); add(e, 'bx', e.b[0]); add(e, 'by', e.b[1]); }
-      else if (e.t === 'circle') { add(e, 'cx', e.c[0]); add(e, 'cy', e.c[1]); add(e, 'r', e.r); }
-      else if (e.t === 'arc') { add(e, 'cx', e.c[0]); add(e, 'cy', e.c[1]); add(e, 'r', e.r); add(e, 'a0', e.a0); add(e, 'a1', e.a1); }
-      else if (e.t === 'polygon') { add(e, 'cx', e.c[0]); add(e, 'cy', e.c[1]); add(e, 'r', e.r); add(e, 'rot', (e.rot || 0) * Math.PI / 180); }
-      else if (e.t === 'point') { add(e, 'px', e.p[0]); add(e, 'py', e.p[1]); }
-      else if (e.t === 'spline') e.pts.forEach((p, i) => { add(e, 'p' + i + 'x', p[0]); add(e, 'p' + i + 'y', p[1]); });
-      else if (e.t === 'ellipse') { add(e, 'cx', e.c[0]); add(e, 'cy', e.c[1]); add(e, 'rx', e.rx); add(e, 'ry', e.ry); add(e, 'rot', e.rot || 0); }
-    }
-  }
-
-  s(id, name) { return this.slots.get(id + '.' + name); }
-
-  /** The indices of the unknowns of a point (empty for the origin). */
-  pointVars(ref) {
-    if (!ref || ref.e === ORIGIN) return [];
-    const e = this.byId.get(ref.e);
-    if (!e) return null;
-    if (e.t === 'spline') { const i = ref.k === 'a' ? 0 : ref.k === 'b' ? e.pts.length - 1 : -1; return i < 0 ? null : [this.s(e.id, 'p' + i + 'x'), this.s(e.id, 'p' + i + 'y')]; }
-    switch (ref.k) {
-      case 'a': return [this.s(e.id, 'ax'), this.s(e.id, 'ay')];
-      case 'b': return [this.s(e.id, 'bx'), this.s(e.id, 'by')];
-      case 'c': return [this.s(e.id, 'cx'), this.s(e.id, 'cy')];
-      case 'p': return [this.s(e.id, 'px'), this.s(e.id, 'py')];
-      case 's': return ['cx', 'cy', 'r', 'a0'].map(n => this.s(e.id, n));
-      case 'e': return ['cx', 'cy', 'r', 'a1'].map(n => this.s(e.id, n));
-      default: return null;
-    }
-  }
-
-  curveVars(ref) {
-    const e = this.byId.get(ref?.e);
-    if (!e) return null;
-    return [...this.slots.entries()].filter(([k]) => k.startsWith(e.id + '.')).map(([, v]) => v);
-  }
-
-  point(x, ref) {
-    if (ref.e === ORIGIN) return [0, 0];
-    const e = this.byId.get(ref.e), v = n => x[this.s(e.id, n)];
-    if (e.t === 'spline') { const i = ref.k === 'a' ? 0 : e.pts.length - 1; return [v('p' + i + 'x'), v('p' + i + 'y')]; }
-    switch (ref.k) {
-      case 'a': return [v('ax'), v('ay')];
-      case 'b': return [v('bx'), v('by')];
-      case 'c': return [v('cx'), v('cy')];
-      case 'p': return [v('px'), v('py')];
-      case 's': return [v('cx') + v('r') * Math.cos(v('a0')), v('cy') + v('r') * Math.sin(v('a0'))];
-      case 'e': return [v('cx') + v('r') * Math.cos(v('a1')), v('cy') + v('r') * Math.sin(v('a1'))];
-      default: return [0, 0];
-    }
-  }
-
-  line(x, id) { const v = n => x[this.s(id, n)]; return { a: [v('ax'), v('ay')], b: [v('bx'), v('by')] }; }
-
-  round(x, id) { const v = n => x[this.s(id, n)]; return { c: [v('cx'), v('cy')], r: v('r') }; }
-
-  /** The entities with the numbers of x. */
-  write(x) {
-    return this.entities.map(e => {
-      const v = n => x[this.s(e.id, n)];
-      switch (e.t) {
-        case 'line': case 'rect': return { ...e, a: [v('ax'), v('ay')], b: [v('bx'), v('by')] };
-        case 'circle': return { ...e, c: [v('cx'), v('cy')], r: Math.abs(v('r')) };
-        case 'arc': return { ...e, c: [v('cx'), v('cy')], r: Math.abs(v('r')), a0: v('a0'), a1: v('a1') };
-        case 'polygon': return { ...e, c: [v('cx'), v('cy')], r: Math.abs(v('r')), rot: v('rot') * 180 / Math.PI };
-        case 'point': return { ...e, p: [v('px'), v('py')] };
-        case 'spline': return { ...e, pts: e.pts.map((_, i) => [v('p' + i + 'x'), v('p' + i + 'y')]) };
-        case 'ellipse': return { ...e, c: [v('cx'), v('cy')], rx: Math.abs(v('rx')), ry: Math.abs(v('ry')), rot: v('rot') };
-        default: return e;
-      }
-    });
-  }
-}
-
-// ---- the equations ----------------------------------------------------------------------------------------------------------
-
-const sub = (p, q) => [p[0] - q[0], p[1] - q[1]];
-const len = v => Math.hypot(v[0], v[1]);
-const cross = (u, v) => u[0] * v[1] - u[1] * v[0];
-const dot = (u, v) => u[0] * v[0] + u[1] * v[1];
-const unit = v => { const l = len(v) || 1e-12; return [v[0] / l, v[1] / l]; };
-const distPointLine = (p, l) => cross(sub(l.b, l.a), sub(p, l.a)) / (len(sub(l.b, l.a)) || 1e-12);
 
 /**
- * The equations of a constraint: [{ f(x), vars }], or { error } when a reference is gone or the kind does not fit.
- * value: the evaluated value of a dimension (mm, or degrees for an angle).
+ * The curves of the model as they were when the sketch was solved last (before), where they have moved since. The equations are made with them, so that a hole inside of an edge stays inside when
+ * the edge has gone past it.
  */
-function equations(sys, c, value, joins = null) {
-  const [r1, r2] = c.refs || [];
-  const e1 = sys.byId.get(r1?.e), e2 = sys.byId.get(r2?.e);
-  const P = (x, r) => sys.point(x, r);
-  const pv = r => sys.pointVars(r), cv = r => sys.curveVars(r);
-  const rows = (vars, ...fs) => (vars.some(v => v === null || v === undefined) ? { error: 'gone' } : fs.map(f => ({ f, vars })));
-  const both = (a, b) => (a && b ? [...new Set([...a, ...b])] : [null]);
+function thenOf(entities, before) {
+  const was = new Map(before.map(e => [e.id, e]));
+  return entities.map(e => {
+    const old = e.use && was.get(e.id);
+    if (!old || old === e || old.t !== e.t || valuesOf(old).length !== valuesOf(e).length) return e;
+    // an edge that runs the other way round now
+    return e.t === 'line' && dot(sub(e.b, e.a), sub(old.b, old.a)) < 0 && dist(e.a, old.b) + dist(e.b, old.a) < dist(e.a, old.a) + dist(e.b, old.b) ? { ...old, a: old.b, b: old.a } : old;
+  });
+}
 
-  switch (c.type) {
-    case 'coincident': return rows(both(pv(r1), pv(r2)), x => P(x, r1)[0] - P(x, r2)[0], x => P(x, r1)[1] - P(x, r2)[1]);
-    case 'onCurve':
-      if (isLine(e2)) return rows(both(pv(r1), cv(r2)), x => distPointLine(P(x, r1), sys.line(x, e2.id)));
-      if (isRound(e2)) return rows(both(pv(r1), cv(r2)), x => { const k = sys.round(x, e2.id); return len(sub(P(x, r1), k.c)) - k.r; });
-      return { error: 'kind' };
-    case 'horizontal':
-    case 'vertical': {
-      const i = c.type === 'horizontal' ? 1 : 0;
-      if (r2) return rows(both(pv(r1), pv(r2)), x => P(x, r1)[i] - P(x, r2)[i]);
-      if (isLine(e1)) return rows(cv(r1), x => { const l = sys.line(x, e1.id); return l.a[i] - l.b[i]; });
-      return { error: 'kind' };
-    }
-    case 'parallel':
-    case 'perpendicular':
-      if (!isLine(e1) || !isLine(e2)) return { error: 'kind' };
-      return rows(both(cv(r1), cv(r2)), x => {
-        const u = unit(sub(sys.line(x, e1.id).b, sys.line(x, e1.id).a)), v = unit(sub(sys.line(x, e2.id).b, sys.line(x, e2.id).a));
-        return c.type === 'parallel' ? cross(u, v) : dot(u, v);
-      });
-    case 'equal':
-      if (isLine(e1) && isLine(e2)) return rows(both(cv(r1), cv(r2)), x => { const a = sys.line(x, e1.id), b = sys.line(x, e2.id); return len(sub(a.b, a.a)) - len(sub(b.b, b.a)); });
-      if (isRound(e1) && isRound(e2)) return rows(both(cv(r1), cv(r2)), x => sys.round(x, e1.id).r - sys.round(x, e2.id).r);
-      return { error: 'kind' };
-    case 'concentric':
-      if (!isRound(e1) || !isRound(e2)) return { error: 'kind' };
-      return rows(both(cv(r1), cv(r2)), x => sys.round(x, e1.id).c[0] - sys.round(x, e2.id).c[0], x => sys.round(x, e1.id).c[1] - sys.round(x, e2.id).c[1]);
-    case 'tangent': {
-      const line = isLine(e1) ? e1 : isLine(e2) ? e2 : null, round = isRound(e1) ? e1 : isRound(e2) ? e2 : null;
-      // where the two are joined at an end (a fillet, a slot): at that point the line runs across the radius, and two arcs have their centres in one row.
-      // (The distance form is flat there to first order, so the analysis would call it redundant.)
-      const shared = (p, q, kp, kq) => kp.flatMap(a => kq.filter(b => joins?.has(p.id + '.' + a + '|' + q.id + '.' + b)).map(b => [a, b]))[0];
-      if (line && round) {
-        const at = round.t === 'arc' && shared(line, round, ['a', 'b'], ['s', 'e']);
-        if (at) return rows(both(cv({ e: line.id }), cv({ e: round.id })), x => { const l = sys.line(x, line.id), k = sys.round(x, round.id); return dot(unit(sub(l.b, l.a)), unit(sub(at[0] === 'a' ? l.a : l.b, k.c))); });
-      }
-      if (round && e1?.t === 'arc' && e2?.t === 'arc') {
-        const at = shared(e1, e2, ['s', 'e'], ['s', 'e']);
-        if (at) return rows(both(cv(r1), cv(r2)), x => { const p = P(x, { e: e1.id, k: at[0] }); return cross(unit(sub(p, sys.round(x, e1.id).c)), unit(sub(p, sys.round(x, e2.id).c))); });
-      }
-      if (line && round) return rows(both(cv({ e: line.id }), cv({ e: round.id })), x => { const k = sys.round(x, round.id); return Math.abs(distPointLine(k.c, sys.line(x, line.id))) - k.r; });
-      if (isRound(e1) && isRound(e2)) {
-        return rows(both(cv(r1), cv(r2)), x => {
-          const a = sys.round(x, e1.id), b = sys.round(x, e2.id), d = len(sub(a.c, b.c));
-          return c.inside ? d - Math.abs(a.r - b.r) : d - (a.r + b.r);
-        });
-      }
-      return { error: 'kind' };
-    }
-    case 'midpoint':
-      if (!isLine(e2)) return { error: 'kind' };
-      return rows(both(pv(r1), cv(r2)),
-        x => P(x, r1)[0] - (sys.line(x, e2.id).a[0] + sys.line(x, e2.id).b[0]) / 2,
-        x => P(x, r1)[1] - (sys.line(x, e2.id).a[1] + sys.line(x, e2.id).b[1]) / 2);
-    case 'fix': {
-      // a point stays where it was fixed; a whole entity keeps every number it had
-      if (r1?.k) { const at = c.at || [0, 0]; return rows(pv(r1) || [null], x => P(x, r1)[0] - at[0], x => P(x, r1)[1] - at[1]); }
-      const vars = cv(r1);
-      if (!vars) return { error: 'gone' };
-      return vars.map((v, i) => ({ f: x => x[v] - (c.at?.[i] ?? 0), vars: [v] }));
-    }
+/** The numbers of those curves: [{ e: the curve, v: the place in x, from, to }]. */
+function movesOf(sys, then, entities) {
+  return entities.flatMap((e, i) => {
+    if (then[i] === e) return [];
+    const from = valuesOf(then[i]), to = valuesOf(e), at = sys.vars(e.id);
+    // the angles of an arc go the short way, and its sweep is counted as before
+    if (e.t === 'arc') { to[3] = from[3] + turned(to[3] - from[3]); to[4] = to[3] + sweepOf(e) - sys.turn[at[3]]; }
+    if (e.t === 'ellipse') to[4] = from[4] + turned(to[4] - from[4]);
+    return at.map((v, k) => ({ e: e.id, v, from: from[k], to: to[k] }));
+  });
+}
+const turned = a => a - TAU * Math.round(a / TAU);
 
-    // dimensions
-    case 'distance':
-      if (r1?.k && r2?.k) return rows(both(pv(r1), pv(r2)), x => len(sub(P(x, r1), P(x, r2))) - value);
-      if (r1?.k && isLine(e2)) return rows(both(pv(r1), cv(r2)), x => Math.abs(distPointLine(P(x, r1), sys.line(x, e2.id))) - value);
-      if (r2?.k && isLine(e1)) return rows(both(pv(r2), cv(r1)), x => Math.abs(distPointLine(P(x, r2), sys.line(x, e1.id))) - value);
-      if (isLine(e1) && isLine(e2)) return rows(both(cv(r1), cv(r2)), x => Math.abs(distPointLine(sys.line(x, e2.id).a, sys.line(x, e1.id))) - value);
-      return { error: 'kind' };
-    case 'hdistance':
-    case 'vdistance': {
-      const i = c.type === 'hdistance' ? 0 : 1;
-      if (!r1?.k || !r2?.k) return { error: 'kind' };
-      return rows(both(pv(r1), pv(r2)), x => Math.abs(P(x, r2)[i] - P(x, r1)[i]) - value);
+const rowsOf = parts => parts.flatMap(p => p.rows);
+const varsOf = parts => [...new Set(parts.flatMap(p => p.vars))];
+const isSized = p => CONSTRAINTS[p.c.type].dimension && Math.abs(p.now - p.goal) > MET;   // a dimension that has to change
+const holds = (part, x) => worst(part.rows, x) <= MET;
+
+/**
+ * Solves one group of constraints that hang together; x is changed in place. Returns the parts that cannot hold with the others (they are left out).
+ */
+function solveGroup(sys, parts, moves, x, iterations) {
+  if (worst(rowsOf(parts), x) <= STILL) return [];
+  const vars = varsOf(parts), start = vars.map(v => x[v]), turned = turns(sys, vars, x, { arcs: parts.some(isSized) || moves.length > 0 });
+  const back = () => vars.forEach((v, i) => { x[v] = start[i]; });
+  if (meet(sys, parts, moves, rowsOf(parts), x, iterations)) return [];
+  back();
+
+  // Something does not hold. Which equations only repeat others, so that they are true by themselves or contradict them? That is asked a little beside this place (on the
+  // constraints that hold now), because here the geometry may stand in a special way: two lines in a row, a point in the middle by chance.
+  const out = [], early = [], fine = parts.filter(p => holds(p, x)), held = new Set(fine);
+  nudge(sys, vars, x);
+  minimize(rowsOf(fine), x, { iterations: 20, limit: sys.limit, size: sys.effort });
+  const beside = vars.map(v => x[v]);
+  let left = parts;
+  /** What went before the one to blame did can hold after all. */
+  const again = () => {
+    for (const p of early.slice(0, -1)) {
+      const now = vars.map(v => x[v]), more = parts.filter(q => q === p || left.includes(q));
+      if (holds(p, x) || meet(sys, more, moves, rowsOf(more), x, iterations)) { left = more; out.splice(out.indexOf(p), 1); } else vars.forEach((v, i) => { x[v] = now[i]; });
     }
-    case 'length':
-      if (!isLine(e1)) return { error: 'kind' };
-      return rows(cv(r1), x => { const l = sys.line(x, e1.id); return len(sub(l.b, l.a)) - value; });
-    case 'radius':
-    case 'diameter':
-      if (!isRound(e1)) return { error: 'kind' };
-      return rows(cv(r1), x => sys.round(x, e1.id).r * (c.type === 'diameter' ? 2 : 1) - value);
-    case 'angle':
-      if (!isLine(e1) || !isLine(e2)) return { error: 'kind' };
-      return rows(both(cv(r1), cv(r2)), x => {
-        const u = unit(sub(sys.line(x, e1.id).b, sys.line(x, e1.id).a)), v = unit(sub(sys.line(x, e2.id).b, sys.line(x, e2.id).a));
-        return Math.atan2(Math.abs(cross(u, v)), c.flip ? -dot(u, v) : dot(u, v)) - value * Math.PI / 180;
-      });
-    case 'symmetric': {
-      // two points mirrored about a line: their middle on the line, their join across it
-      const r3 = c.refs?.[2], e3 = sys.byId.get(r3?.e);
-      if (!r1?.k || !r2?.k || !isLine(e3)) return { error: 'kind' };
-      return rows(both(both(pv(r1), pv(r2)), cv(r3)),
-        x => { const l = sys.line(x, e3.id), p = P(x, r1), q = P(x, r2); return distPointLine([(p[0] + q[0]) / 2, (p[1] + q[1]) / 2], l); },
-        x => { const l = sys.line(x, e3.id); return dot(sub(P(x, r2), P(x, r1)), unit(sub(l.b, l.a))); });
-    }
-    case 'arclength':
-      if (e1?.t !== 'arc') return { error: 'kind' };
-      return rows(cv(r1), x => {
-        const k = sys.round(x, e1.id);
-        let sweep = x[sys.s(e1.id, 'a1')] - x[sys.s(e1.id, 'a0')];
-        while (sweep <= 0) sweep += 2 * Math.PI;
-        while (sweep > 2 * Math.PI) sweep -= 2 * Math.PI;
-        return k.r * sweep - value;
-      });
-    case 'width':
-    case 'height': {
-      if (e1?.t !== 'rect') return { error: 'kind' };
-      const i = c.type === 'width' ? 0 : 1;
-      return rows(cv(r1), x => { const l = sys.line(x, e1.id); return Math.abs(l.b[i] - l.a[i]) - value; });
-    }
-    default: return { error: 'kind' };
+    return out;
+  };
+  for (;;) {
+    vars.forEach((v, i) => { x[v] = beside[i]; });
+    const rows = rowsOf(left), { dependent } = spaceOf(rows, x, x.length, sys.size), independent = rows.filter((_, i) => !dependent[i]);
+    back();
+    // (all of them together: that was tried)
+    let ok = worst(independent, x) <= STILL || (!(left === parts && independent.length === rows.length) && meet(sys, left, moves, independent, x, iterations));
+    if (!ok) { back(); shift(sys, vars, independent, x); ok = attempt(sys, left, independent, x, iterations) && !turned(x); }
+    if (!ok) { vars.forEach((v, i) => { x[v] = beside[i]; }); minimize(independent, x, { iterations, limit: sys.limit, size: sys.effort }); ok = worst(independent, x) <= MET && !turned(x); }
+    if (!ok) { back(); attempt(sys, left, independent, x, iterations); }
+    const wrong = left.filter(p => !holds(p, x));
+    if (ok && !wrong.length) return again();
+    // the equations that can be met are met: what does not hold now contradicts them. Else the newest of those that did not hold before goes – a size there is no room for is
+    // left out, not the corners of the outline – or the newest of those that pull against each other
+    const gone = ok ? wrong : [left.findLast(p => !held.has(p)) || wrong[wrong.length - 1] || left[left.length - 1]];
+    out.push(...gone);
+    if (!ok) early.push(...gone);
+    left = left.filter(p => !gone.includes(p));
+    if (ok && !gone.some(p => p.rows.some(r => independent.includes(r)))) return again();
+    if (!left.length) { back(); return out; }
   }
 }
 
-// ---- solving ------------------------------------------------------------------------------------------------------------------
-
-function cholesky(A, b, n) {
-  const L = new Float64Array(n * n);
-  for (let i = 0; i < n; i++) {
-    for (let j = 0; j <= i; j++) {
-      let s = A[i * n + j];
-      for (let k = 0; k < j; k++) s -= L[i * n + k] * L[j * n + k];
-      if (i === j) { if (s <= 0) return null; L[i * n + i] = Math.sqrt(s); } else L[i * n + j] = s / L[j * n + j];
-    }
-  }
-  const y = new Float64Array(n);
-  for (let i = 0; i < n; i++) { let s = b[i]; for (let k = 0; k < i; k++) s -= L[i * n + k] * y[k]; y[i] = s / L[i * n + i]; }
-  const out = new Float64Array(n);
-  for (let i = n - 1; i >= 0; i--) { let s = y[i]; for (let k = i + 1; k < n; k++) s -= L[k * n + i] * out[k]; out[i] = s / L[i * n + i]; }
-  return out;
-}
-
-/** The gradient of an equation by finite differences (only its own unknowns). */
-function gradient(row, x) {
-  const g = [];
-  for (const v of row.vars) {
-    const keep = x[v], h = 1e-6 * Math.max(1, Math.abs(keep));
-    x[v] = keep + h; const fp = row.f(x);
-    x[v] = keep - h; const fm = row.f(x);
-    x[v] = keep;
-    g.push((fp - fm) / (2 * h));
-  }
-  return g;
-}
-
-/** Levenberg-Marquardt on weighted rows; changes x in place. Only the unknowns the rows use take part (a traced sketch has thousands that no constraint touches). */
-function minimize(rows, x, iterations = 80) {
-  if (!rows.length || !x.length) return 0;
-  const used = [...new Set(rows.flatMap(r => r.vars))].sort((a, b) => a - b);
-  const pos = new Map(used.map((v, i) => [v, i]));
-  const n = used.length;
-  let lambda = 1e-3;
-  const cost = () => rows.reduce((s, r) => { const v = r.f(x) * r.w; return s + v * v; }, 0);
-  let current = cost();
-  for (let it = 0; it < iterations && current > 1e-22; it++) {
-    const A = new Float64Array(n * n), g = new Float64Array(n);
-    for (const row of rows) {
-      const r = row.f(x) * row.w, grad = gradient(row, x).map(v => v * row.w);
-      const at = row.vars.map(v => pos.get(v));
-      at.forEach((vi, a) => {
-        g[vi] += grad[a] * r;
-        at.forEach((vj, b) => { A[vi * n + vj] += grad[a] * grad[b]; });
-      });
-    }
-    let improved = false;
-    for (let tries = 0; tries < 8; tries++) {
-      const M = A.slice();
-      for (let i = 0; i < n; i++) M[i * n + i] += lambda * (1 + A[i * n + i]);
-      const step = cholesky(M, g.map(v => -v), n);
-      if (!step) { lambda *= 10; continue; }
-      const old = used.map(v => x[v]);
-      for (let i = 0; i < n; i++) x[used[i]] += step[i];
-      const next = cost();
-      if (next < current) { current = next; lambda = Math.max(1e-9, lambda / 3); improved = true; break; }
-      for (let i = 0; i < n; i++) x[used[i]] = old[i];
-      lambda *= 4;
-    }
-    if (!improved) break;
-  }
-  return current;
+/** From here to where the rows hold: other sizes and curves of the model that moved go there in steps, so that nothing turns over on the way; what is new (a constraint) is met at once. */
+function meet(sys, parts, moves, rows, x, iterations) {
+  const vars = varsOf(parts), start = vars.map(v => x[v]), turned = turns(sys, vars, x, { arcs: parts.some(isSized) || moves.length > 0 });
+  const back = () => vars.forEach((v, i) => { x[v] = start[i]; });
+  if (inSteps(sys, parts, moves, rows, x, iterations)) return true;
+  back();
+  // the line next to it was used up although others could have given way: once more with lines that want to keep their length
+  if (inSteps(sys, parts, moves, rows, x, iterations, stiff(sys, parts))) return true;
+  back();
+  return attempt(sys, parts, rows, x, iterations) && !turned(x);
 }
 
 /**
- * Solves a sketch. evaluate(constraint) -> the value of a dimension (mm or degrees; may throw). drag: [{ ref, to }] pulls points towards places (while dragging).
- * Returns { entities, analysis } – analysis: { dof, entity: Map(id -> 'defined'|'free'|'conflict'), point: Map('id.k' -> state), constraint: Map(id -> 'ok'|'conflict'|'error'), errors: [{ id, reason }] }.
+ * Did an arc jump to the other way round since now (arcs), or a line or a radius vanish? Where there is no room for a new size an outline can still close by arcs that run the long way (270°
+ * instead of 90°); a line without a length is level, upright and tangent to everything: that is no answer. least: how short a line may become (its place in x -> mm).
+ */
+function turns(sys, vars, x, { arcs: watch = true, least = null } = {}) {
+  const has = new Set(vars), arcs = watch ? [...has].filter(v => sys.kind[v] === 's') : [], round = [...has].filter(v => sys.kind[v] === 'r'), wide = round.map(v => x[v]), open = arcs.map(v => x[v + 1] - x[v]), size = (y, n) => Math.hypot(y[n + 2] - y[n], y[n + 3] - y[n + 1]);
+  const lines = sys.entities.filter(e => e.t === 'line' && !e.use).map(e => sys.first.get(e.id)).filter(n => has.has(n) || has.has(n + 1)), long = lines.map(n => size(x, n));
+  return y => arcs.some((v, i) => Math.abs(y[v + 1] - y[v] - open[i]) > 0.75 * Math.PI) || round.some((v, i) => y[v] < Math.min(1e-3, 1e-3 * wide[i])) || lines.some((n, i) => size(y, n) < (least?.get(n) ?? Math.min(1e-3, 1e-3 * long[i])));
+}
+
+/** The lines the constraints are about (those of the model not) want to keep their length, a short one more than a long one: it is the first that would be used up. */
+function stiff(sys, parts) {
+  const lines = [...new Set(parts.flatMap(p => (p.c.refs || []).flatMap(r => (r ? [r.e, r.e2] : []))))].map(i => sys.byId.get(i)).filter(e => e?.t === 'line' && !e.use), length = e => dist(e.a, e.b) || 1, shortest = Math.min(...lines.map(length));
+  return lines.map(e => ({ ...keepLength(sys, e), w: 0.1 * shortest / length(e) }));
+}
+
+/** One way to meet the rows from here; lines that have to turn far turn first (with their length), then everything settles exactly. */
+function attempt(sys, parts, rows, x, iterations) {
+  const turning = new Set(parts.flatMap(p => p.turns.map(t => t.e)));
+  if (turning.size) {
+    const swap = new Map(parts.filter(p => p.turns[0]?.rows).map(p => [p.rows[0], p.turns[0].rows[0]]));
+    minimize([...rows.map(r => swap.get(r) || r), ...[...turning].map(e => keepLength(sys, e)).filter(r => r.vars.length)], x, { iterations: 40, limit: sys.limit, size: sys.effort });
+  }
+  minimize(rows, x, { iterations, limit: sys.limit, size: sys.effort });
+  return worst(rows, x) <= MET;
+}
+
+/** Everything moves together, as it is, to where the equations hold best: a shape that is tied to a far place should go there, not stretch. */
+function shift(sys, vars, rows, x) {
+  for (let n = 0; n < 4; n++) {
+    let xx = 1e-9, xy = 0, yy = 1e-9, gx = 0, gy = 0;
+    for (const r of rows) {
+      const g = gradient(r, x), f = r.f(x);
+      let dx = 0, dy = 0;
+      r.vars.forEach((v, i) => { if (sys.kind[v] === 'x') dx += g[i]; else if (sys.kind[v] === 'y') dy += g[i]; });
+      xx += dx * dx; xy += dx * dy; yy += dy * dy; gx += dx * f; gy += dy * f;
+    }
+    const det = xx * yy - xy * xy, mx = (xy * gy - yy * gx) / det, my = (xy * gx - xx * gy) / det;
+    for (const v of vars) x[v] += sys.kind[v] === 'x' ? mx : sys.kind[v] === 'y' ? my : 0;
+  }
+}
+
+/**
+ * The dimensions go from what they measure now to their values, and the curves of the model from where they were, in steps: a big change keeps the shape on its way. Every step starts where
+ * the last one was heading, is made smaller when it does not work and larger when it does. soft: equations that are met as well as it goes. false: it did not get there, or nothing changed.
+ */
+function inSteps(sys, parts, moves, rows, x, iterations, soft = []) {
+  const dims = parts.filter(isSized), used = new Set(parts.flatMap(p => (p.c.refs || []).flatMap(r => (r ? [r.e, r.e2] : [])))), way = moves.filter(m => used.has(m.e));
+  if (!dims.length && !way.length) return false;
+  const reach = s => { dims.forEach(p => { p.dim.v = p.now + (p.goal - p.now) * s; }); way.forEach(m => { x[m.v] = s < 1 ? m.from + (m.to - m.from) * s : m.to; }); };
+  const structure = new Structure(rows, sys.effort), { vars } = structure, all = [...rows, ...soft], wide = soft.length ? new Structure(all, sys.effort) : null;
+  let before = structure.read(x), from = 0, s = 0, step = 1 / 16;
+  for (let n = 0; n < 60 && s < 1; n++) {
+    const next = Math.min(1, s + step), ahead = s > from ? (next - s) / (s - from) : 0, old = structure.read(x), turned = turns(sys, vars, x);
+    reach(next);
+    const on = old.map((v, i) => (v - before[i]) * ahead), k = sys.limit(x, vars, on);
+    structure.move(x, on, k);
+    if (wide) minimize(all, x, { iterations: 12, limit: sys.limit, structure: wide });
+    minimize(rows, x, { iterations: 12, limit: sys.limit, structure });
+    if (worst(rows, x) <= MET && !turned(x)) { before = old; from = s; s = next; step *= 2; } else { structure.write(x, old); step /= 4; if (step < 1 / 500) break; }
+  }
+  const turned = turns(sys, vars, x);
+  reach(1);
+  if (s < 1 && wide) return false;
+  minimize(rows, x, { iterations, limit: sys.limit, structure });
+  return worst(rows, x) <= MET && !turned(x);
+}
+
+/** Moves the numbers a little, always the same way: about 2 % of the size of what they belong to. */
+function nudge(sys, vars, x) {
+  const places = vars.filter(v => 'xy'.includes(sys.kind[v])).map(v => x[v]), size = Math.max(1e-3, Math.min(1e5, Math.max(...places) - Math.min(...places) || 1));
+  vars.forEach((v, i) => {
+    const h = Math.sin((i + 1) * 12.9898) * 43758.5453, r = (h - Math.floor(h)) * 2 - 1;
+    x[v] += 'xy'.includes(sys.kind[v]) ? r * 0.02 * size : sys.kind[v] === 'r' ? r * 0.05 * x[v] : r * 0.05;
+  });
+}
+
+/**
+ * Solves a sketch. evaluate(constraint) -> the value of a dimension (mm or degrees; may throw).
+ * options: drag: [{ ref, to }] pulls points towards places (one move; a ref without k: the circle or arc goes through the place); analyse: false = without the states;
+ * flip: ids of dimensions whose second thing should go to the other side of the first; iterations: how long to try (below 0: only look, nothing moves).
+ * Returns { entities, analysis } (entities that did not move are the same objects) – analysis: { dof, entity: Map(id -> 'defined'|'free'|'conflict'), point: Map('id.k' -> state),
+ * constraint: Map(id -> 'ok'|'driven'|'conflict'|'error'), errors: [{ id, reason: 'value'|'gone'|'kind' }], conflicts: [ids, errors too], redundant: [ids] }.
  */
 export function solveSketch(entities, constraints, evaluate, options = {}) {
-  const sys = new System(entities);
-  const x = sys.x.slice();
-  const rows = [];
-  const errors = [];
-  const rowsOf = new Map();
-  // the ends joined by coincident constraints (both ways), for the tangents at a joint
-  const joins = new Set();
-  for (const c of constraints || []) {
-    if (c.type !== 'coincident' || c.driven) continue;
-    const [p, q] = c.refs || [];
-    if (p?.k && q?.k) { joins.add(p.e + '.' + p.k + '|' + q.e + '.' + q.k); joins.add(q.e + '.' + q.k + '|' + p.e + '.' + p.k); }
-  }
-  for (const c of constraints || []) {
-    // a driven dimension shows what the geometry measures; it holds nothing
-    if (c.driven) continue;
-    let value;
-    if (CONSTRAINTS[c.type]?.dimension) {
-      try { value = evaluate(c); } catch (error) { errors.push({ id: c.id, reason: 'value', error }); continue; }
-      if (!(value > 0) && !(CONSTRAINTS[c.type].angle && value === 0)) { errors.push({ id: c.id, reason: 'value' }); continue; }
-    }
-    let eq = equations(sys, c, value, joins);
-    if (eq.error) { errors.push({ id: c.id, reason: eq.error }); continue; }
-    if (sys.fixed.size) {
-      // the fixed numbers are no unknowns; an equation between fixed things alone is met or a conflict
-      eq.forEach(r => { r.vars = r.vars.filter(v => !sys.fixed.has(v)); });
-      eq = eq.filter(r => r.vars.length || Math.abs(r.f(x)) > 1e-6);
-    }
-    eq.forEach(r => { r.w = 1; r.c = c.id; });
-    rowsOf.set(c.id, eq);
-    rows.push(...eq);
-  }
-
-  // like OnShape, a constraint in conflict is shown but not applied: the geometry keeps to the others instead of tearing apart in a compromise.
-  // First the equations that add nothing to the earlier ones (redundant or contradicting: the newest of them), then the ones that cannot be met.
-  const conflict = new Set(rank(rows, x).dependent);
-  let active = rows.filter(r => !conflict.has(r.c));
-  const x0 = x.slice();
-
-  // dragging: the constraints weigh a lot more than the pull of the pointer, then a second pass makes them hold exactly
   if (options.drag?.length) {
-    const pulls = [];
-    for (const d of options.drag) {
-      const vars = sys.pointVars(d.ref)?.filter(v => !sys.fixed.has(v));
-      if (!vars?.length) continue;
-      pulls.push({ f: x2 => sys.point(x2, d.ref)[0] - d.to[0], vars, w: 1 }, { f: x2 => sys.point(x2, d.ref)[1] - d.to[1], vars, w: 1 });
-    }
-    active.forEach(r => { r.w = 1000; });
-    minimize([...active, ...pulls], x, 30);
-    active.forEach(r => { r.w = 1; });
+    const refs = options.drag.map(d => d.ref), last = dragged.get(entities), drag = last?.goesOn(entities, constraints, evaluate, refs) ? last : new SketchDrag(entities, constraints, evaluate, refs), moved = drag.to(options.drag.map(d => d.to));
+    dragged.set(moved, drag);
+    return options.analyse === false ? { entities: moved } : { entities: moved, analysis: solveSketch(moved, constraints, evaluate, { iterations: -1 }).analysis };
   }
-  minimize(active, x, options.iterations || 80);
-  if (!options.drag?.length) {
-    const unmet = new Set(active.filter(row => Math.abs(row.f(x)) > 1e-5).map(row => row.c));
-    if (unmet.size) {
-      unmet.forEach(id => conflict.add(id));
-      active = active.filter(r => !unmet.has(r.c));
-      for (let i = 0; i < x.length; i++) x[i] = x0[i];
-      minimize(active, x, options.iterations || 80);
-    }
-  }
-
-  const result = { entities: sys.write(x) };
-  if (options.analyse !== false) result.analysis = analyse(sys, x, active, conflict, errors, constraints);
+  const { sys, parts, moves, errors } = problemOf(entities, constraints, evaluate, options), x = Float64Array.from(sys.x), iterations = options.iterations || 80, wrong = new Set();
+  for (const m of moves) x[m.v] = m.to;
+  if (iterations < 0) parts.filter(p => !holds(p, x)).forEach(p => wrong.add(p));
+  else for (const g of groups(parts, x.length)) solveGroup(sys, g.rows, moves, x, iterations).forEach(p => wrong.add(p));
+  const result = { entities: sys.write(x).map((e, i) => (e.use ? entities[i] : e)) };
+  if (options.analyse !== false) result.analysis = analyse(sys, x, parts, wrong, errors, constraints || []);
   return result;
 }
 
-/** Gram-Schmidt over the gradients of the equations in their order: the basis and the constraints whose equations add nothing new. */
-function rank(rows, x) {
-  const n = x.length;
-  const basis = [];
-  const dependent = new Set();
-  for (const row of rows) {
-    const v = new Float64Array(n);
-    gradient(row, x).forEach((g, i) => { v[row.vars[i]] += g; });
-    let norm = Math.hypot(...v);
-    if (norm < 1e-12) { dependent.add(row.c); continue; }
-    for (let i = 0; i < n; i++) v[i] /= norm;
-    for (const q of basis) {
-      let d = 0;
-      for (let i = 0; i < n; i++) d += v[i] * q[i];
-      for (let i = 0; i < n; i++) v[i] -= d * q[i];
-    }
-    norm = Math.hypot(...v);
-    if (norm < 1e-6) { dependent.add(row.c); continue; }
-    for (let i = 0; i < n; i++) v[i] /= norm;
-    basis.push(v);
+/** The entities a drag returned -> that drag: the next move of the same one goes on with its equations. */
+const dragged = new WeakMap();
+const sameRefs = (a, b) => a.length === b.length && a.every((r, i) => r.e === b[i].e && r.k === b[i].k && r.e2 === b[i].e2);
+
+/** What every constraint wants now: the value of a dimension, or whether it holds at all. */
+const wantedBy = (constraints, evaluate) => (constraints || []).map(c => { try { return c.driven ? 'driven' : CONSTRAINTS[c.type]?.dimension ? evaluate(c) : c.type; } catch { return 'error'; } });
+
+/**
+ * Dragging points of a sketch: the equations are made once, every move goes on from the last one. Only what hangs on the dragged points takes part, the rest stays as it is.
+ *   const drag = new SketchDrag(entities, cons, evaluate, refs); entities = drag.to([[x, y], …]);
+ * (one place per ref; refs as in solveSketch, dragRefs gives the ones for a curve that was grasped). A constraint that does not hold at the start is a conflict and takes no part.
+ */
+export class SketchDrag {
+  constructor(entities, constraints, evaluate, refs) {
+    const { sys, parts } = problemOf(entities, constraints, evaluate);
+    Object.assign(this, { sys, constraints, refs, wanted: wantedBy(constraints, evaluate) });
+    this.x = Float64Array.from(sys.x);
+    this.places = refs.map(() => [0, 0]);
+    const pulls = refs.flatMap((ref, i) => pull(sys, ref, this.places[i])), held = parts.filter(p => holds(p, this.x));
+    // points that are joined to each other are pulled to the same place: that is no reason to look at the others
+    this.groups = groups([...held, ...pulls], this.x.length).map(g => ({ rows: rowsOf(g.rows.filter(r => r.rows)), pulls: g.rows.filter(r => !r.rows) })).filter(g => g.pulls.length);
+    for (const g of this.groups) g.structure = new Structure([...g.rows, ...g.pulls], sys.effort);
+    this.vars = [...new Set(this.groups.flatMap(g => [...g.structure.vars]))];
+    this.points = refs.map(r => (r.k && r.e !== ORIGIN ? sys.point(r) : null));
+    // between round corners a little of a side is left: from nothing it would not know its direction any more
+    this.least = new Map(held.filter(p => p.c.type === 'tangent').flatMap(p => p.c.refs.map(r => sys.byId.get(r.e))).filter(e => e?.t === 'line').map(e => [sys.first.get(e.id), Math.min(Math.max(0.01, 0.01 * dist(e.a, e.b)), 0.5 * dist(e.a, e.b))]));
   }
-  return { basis, dependent };
+
+  /** Is this the same drag, with nothing changed since the last move? */
+  goesOn(entities, constraints, evaluate, refs) {
+    if (constraints !== this.constraints || !sameRefs(refs, this.refs) || !this.sys.reads(entities, this.x)) return false;
+    const wanted = wantedBy(constraints, evaluate);
+    return wanted.length === this.wanted.length && wanted.every((v, i) => v === this.wanted[i]);
+  }
+
+  /** Pulls the points to these places as far as the constraints let them; returns the entities. */
+  to(places) {
+    const { sys, x } = this, before = x.slice();
+    // where an arc would jump to the other way round (a side is used up) it goes only half the way, then on as far as that is no longer so: at the end of its room it stops
+    for (let n = 0, half = false; n < 3; n++) {
+      const old = x.slice(), turned = turns(sys, this.vars, x, { least: this.least });
+      places.forEach((p, i) => { const at = [...p]; if (half) this.points[i]?.read(x, at, 0); for (const k of [0, 1]) this.places[i][k] = (at[k] + p[k]) / 2; });
+      for (const g of this.groups) {
+        follow(g.rows, g.pulls, x, { limit: sys.limit, structure: g.structure });
+        if (worst(g.rows, x) > STILL) minimize(g.rows, x, { iterations: 30, limit: sys.limit, structure: g.own ||= new Structure(g.rows, sys.effort) });
+        if (worst(g.rows, x) > MET) x.set(old);
+      }
+      const stop = turned(x);
+      if (stop) x.set(old);
+      if (stop === half) break;
+      half = stop;
+    }
+    // what is defined does not tremble
+    if (x.every((v, i) => Math.abs(v - before[i]) < 1e-8)) x.set(before);
+    return sys.write(x);
+  }
+}
+
+/** What is pulled when a curve is grasped: a line, a spline as a whole, a circle and an arc change their radius; a point of the sketch is pulled itself. */
+export function dragRefs(e) {
+  if (isRound(e)) return [{ e: e.id }];
+  if (e.t === 'ellipse') return [{ e: e.id, k: 'c' }];
+  return pointKeys(e).map(k => ({ e: e.id, k }));
+}
+
+// ---- the analysis ------------------------------------------------------------------------------------------------------------------------------
+
+/** The state of the sketch: a number is defined when the (applied) equations determine it. The origin and geometry from the model are fixed; nothing else is. */
+function analyse(sys, x, parts, wrong, errors, constraints) {
+  const n = x.length, active = parts.filter(p => !wrong.has(p)), { space, dependent } = spaceOf(rowsOf(active), x, n, sys.size);
+  const broken = new Set([...errors.map(e => e.id), ...[...wrong].map(p => p.c.id)]), conflicts = constraints.filter(c => broken.has(c.id)).map(c => c.id);
+  const redundant = [];
+  let at = 0;
+  for (const p of active) { if (p.rows.length && p.rows.every((_, i) => dependent[at + i])) redundant.push(p.c.id); at += p.rows.length; }
+
+  const defined = v => sys.fixed[v] || space.fixes(v);
+  const inConflict = new Set(constraints.filter(c => broken.has(c.id)).flatMap(c => (c.refs || []).filter(Boolean).flatMap(r => [r.e, r.e2])));
+  const entity = new Map(), point = new Map(), constraint = new Map();
+  for (const e of sys.entities) {
+    const bad = inConflict.has(e.id), all = !bad && sys.vars(e.id).every(defined);
+    entity.set(e.id, bad ? 'conflict' : all ? 'defined' : 'free');
+    for (const k of pointKeys(e)) point.set(e.id + '.' + k, bad ? 'conflict' : all || pointDefined(sys, space, defined, sys.point({ e: e.id, k }), x) ? 'defined' : 'free');
+  }
+  const failed = new Set(errors.map(e => e.id));
+  for (const c of constraints) constraint.set(c.id, c.driven ? 'driven' : failed.has(c.id) ? 'error' : broken.has(c.id) ? 'conflict' : 'ok');
+  return { dof: n - sys.fixed.filter(Boolean).length - space.rank, entity, point, constraint, errors, conflicts, redundant };
+}
+
+/** Is a point determined? The end of an arc can be, though the arc itself is still free. */
+function pointDefined(sys, space, defined, port, x) {
+  if (port.vars.every(defined)) return true;
+  if (port.vars.length < 3) return false;
+  return [[1, 0], [0, 1]].every(d => {
+    const g = new Float64Array(port.vars.length + 1);
+    port.pass(x, d, 0, g, port.vars.map((v, i) => (sys.fixed[v] ? port.vars.length : i)));
+    return space.contains(port.vars, g.subarray(0, port.vars.length));
+  });
 }
 
 /**
- * The state of the sketch: an unknown is defined when it lies wholly in the space of the (applied) equations. The origin is fixed; nothing else is.
+ * Why a sketch is red: for every constraint in conflict the smallest set of constraints that fight each other (without any one of them the others hold), so the panel
+ * can show them together and offer a way out. Returns [{ id, reason: 'conflict'|'value'|'gone'|'kind', set: [ids, the conflict itself first, then from new to old], dimensions:
+ * [{ id, now }] (the dimensions of the set and what they measure now: this value, or "driven", ends the fight) }]. analysis: the one of solveSketch for these entities.
  */
-function analyse(sys, x, rows, found, errors, constraints) {
-  const n = x.length;
-  const { basis } = rank(rows, x);
-  const conflict = new Set([...errors.map(e => e.id), ...found]);
-
-  const defined = new Array(n).fill(false);
-  for (let i = 0; i < n; i++) {
-    let s = 0;
-    for (const q of basis) s += q[i] * q[i];
-    defined[i] = sys.fixed.has(i) || s > 1 - 1e-6;
-  }
-  const inConflict = new Set();
-  for (const c of constraints || []) if (conflict.has(c.id)) (c.refs || []).forEach(r => r?.e && inConflict.add(r.e));
-
-  const entity = new Map(), point = new Map(), constraint = new Map();
-  for (const e of sys.entities) {
-    const vars = sys.curveVars({ e: e.id }) || [];
-    entity.set(e.id, inConflict.has(e.id) ? 'conflict' : vars.every(v => defined[v]) ? 'defined' : 'free');
-    for (const k of pointKeys(e)) {
-      const pvars = sys.pointVars({ e: e.id, k }) || [];
-      point.set(e.id + '.' + k, inConflict.has(e.id) ? 'conflict' : pvars.every(v => defined[v]) ? 'defined' : 'free');
+export function explainConflicts(entities, constraints, evaluate, analysis = solveSketch(entities, constraints, evaluate).analysis) {
+  const { sys, parts, errors } = problemOf(entities, constraints, evaluate), byId = new Map(parts.map(p => [p.c.id, p])), start = Float64Array.from(sys.x);
+  const good = parts.filter(p => analysis.constraint.get(p.c.id) === 'ok');
+  const measured = p => ({ id: p.c.id, now: measure(entities, p.c) });
+  let work = 0;
+  /** Can all of the list hold together? There is an end to the looking: a set that is too large is better than a page that does not answer. */
+  const agree = list => work > 4000 || [false, true].some(nudged => {
+    work += list.length;
+    const x = start.slice();
+    if (nudged) nudge(sys, varsOf(list), x);
+    return meet(sys, list, [], rowsOf(list), x, 60);
+  });
+  const out = errors.map(e => ({ id: e.id, reason: e.reason, set: [e.id], dimensions: [] }));
+  for (const id of analysis.conflicts) {
+    const own = byId.get(id);
+    if (!own) continue;
+    // what is against it is mostly near it: the neighbours of the neighbours … until there is a contradiction. Of those goes what is not needed for it, many at once at first
+    const set = [own], seen = new Set(own.vars);
+    for (let more = good, wait = 0; more.length && work <= 4000;) {
+      const next = more.filter(p => p.vars.some(v => seen.has(v)));
+      if (!next.length) break;
+      set.push(...next);
+      next.forEach(p => p.vars.forEach(v => seen.add(v)));
+      more = more.filter(p => !next.includes(p));
+      if (++wait % 2 === 0 && !agree(set)) break;
     }
+    for (let n = set.length >> 1; n; n >>= 1) for (let i = set.length; i > 1; i -= n) { const from = Math.max(1, i - n), some = set.splice(from, i - from); if (agree(set)) set.splice(from, 0, ...some); }
+    const others = parts.filter(p => p !== own && set.includes(p)).reverse();
+    out.push({ id, reason: 'conflict', set: [id, ...others.map(p => p.c.id)], dimensions: [own, ...others].filter(p => CONSTRAINTS[p.c.type].dimension).map(measured) });
   }
-  for (const c of constraints || []) constraint.set(c.id, c.driven ? 'driven' : errors.some(e => e.id === c.id) ? 'error' : conflict.has(c.id) ? 'conflict' : 'ok');
-  return { dof: n - sys.fixed.size - basis.length, entity, point, constraint, errors, conflicts: [...conflict] };
+  return out;
 }
+
+// ---- measuring ----------------------------------------------------------------------------------------------------------------------------------
+
+/** The places of the entities by id, kept with the list (the editor asks for hundreds of points per frame). A list that changed is noticed: the entity at the place is checked. */
+const indexes = new WeakMap();
+function entityOf(entities, id) {
+  let index = indexes.get(entities);
+  const at = index?.get(id);
+  if (at !== undefined && entities[at]?.id === id) return entities[at];
+  if (index && at === undefined && index.size === entities.length) return undefined;
+  indexes.set(entities, index = new Map(entities.map((e, i) => [e.id, i])));
+  return entities[index.get(id)];
+}
+
+const involved = (entities, refs) => [...new Set((refs || []).filter(Boolean).flatMap(r => [r.e, r.e2]))].map(id => entityOf(entities, id)).filter(Boolean);
 
 /** The current value of a dimension in the geometry (mm or degrees), or null. */
 export function measure(entities, c) {
-  const sys = new System(entities);
+  const e = equations(new System(involved(entities, c.refs)), c);
+  return e.error || !e.rows.length ? null : e.now ?? null;
+}
 
-  const eq = equations(sys, c, 0);
-  if (eq.error || !eq.length) return null;
-  const v = eq[0].f(sys.x);
-  return CONSTRAINTS[c.type]?.angle ? v * 180 / Math.PI : v;
+/** Can the solver hold this constraint (do its references exist and fit its kind)? */
+export const fits = (entities, c) => !equations(new System(involved(entities, c.refs)), c).error;
+
+/** Does the geometry fulfil this constraint as it stands? value: of a dimension (mm or degrees). For the tools that move things: what no longer holds is let go. */
+export function isMet(entities, c, value = 0, tolerance = 1e-5) {
+  const sys = new System(involved(entities, c.refs)), e = equations(sys, c, { v: value });
+  return !e.error && worst(e.rows, sys.x) <= tolerance;
 }
 
 /** A point of the sketch by its reference (for labels and glyphs). */
 export function pointOfRef(entities, ref) {
   if (ref?.e === ORIGIN) return [0, 0];
-  const sys = new System(entities);
-  return sys.pointVars(ref) ? sys.point(sys.x, ref) : null;
+  const e = ref && entityOf(entities, ref.e);
+  return e ? (ref.k === 'x' ? cornerOf(e, entityOf(entities, ref.e2)) : pointAt(e, ref.k)) : null;
 }
 
+// ---- older sketches and the ones of the AI ---------------------------------------------------------------------------------------------------------
+
 /** The constraints of the sketch format before constraints existed ("dims" of length, diameter ... and "distance" with p1 / p2) as constraints. */
-export function migrateDims(dims) {
+function migrateDims(dims) {
   return (dims || []).map(d => {
     if (d.kind === 'distance') return { id: d.id, type: 'distance', refs: [ref(d.p1), ref(d.p2)], value: d.value };
     return { id: d.id, type: d.kind, refs: [{ e: d.ref }], value: d.value };
@@ -501,12 +425,14 @@ export function constraintsOf(params) {
  * Makes a sketch from before the constraints (or from the AI) editable like one drawn here, the way OnShape builds these shapes:
  * - a rectangle becomes four lines, joined, two horizontal and two vertical (its width / height dimensions become lengths of its sides);
  * - a polygon becomes its sides on a construction circle (joined, corners on the circle, all sides equal; its radius dimension goes to the circle);
- * - with infer: ends that lie on each other become coincident (also with the origin), exactly level / upright lines horizontal / vertical.
+ * - with infer: ends that lie on each other (not farther than near: a drawing from another program has gaps by rounding, 0.01 suits it) become coincident, also with the
+ *   origin; exactly level / upright lines horizontal / vertical.
  * Returns { entities, cons, replaced: { oldId: [newIds] } } – replaced is needed to rename the chosen profiles of features.
  */
-export function adoptSketch(entities, constraints, { infer = false, id = n => n } = {}) {
+export function adoptSketch(entities, constraints, { infer = false, near = 1e-5, id = n => n } = {}) {
   const out = [];
-  const cons = (constraints || []).map(c => ({ ...c, refs: (c.refs || []).map(r => ({ ...r })) }));
+  // a kind nobody knows (the AI makes one up now and then) holds nothing, and a sketch with it could not be opened
+  const cons = (constraints || []).filter(c => CONSTRAINTS[c.type]).map(c => ({ ...c, refs: (c.refs || []).map(r => ({ ...r })) }));
   const added = [];
   const replaced = {};
   const add = (type, refs, extra) => added.push({ id: id('k'), type, refs, ...extra });
@@ -550,11 +476,13 @@ export function adoptSketch(entities, constraints, { infer = false, id = n => n 
     const find = k => { while (parent.has(k) && parent.get(k) !== k) k = parent.get(k); return k; };
     const union = (a, b) => parent.set(find(a), find(b));
     for (const c of all) if (c.type === 'coincident' && c.refs[0]?.k && c.refs[1]?.k) union(c.refs[0].e + '.' + c.refs[0].k, c.refs[1].e + '.' + c.refs[1].k);
-    const spots = new Map();
-    const place = (ref, p) => {
-      const key = `${Math.round(p[0] * 1e5)}:${Math.round(p[1] * 1e5)}`;
-      if (!spots.has(key)) spots.set(key, []);
-      spots.get(key).push(ref);
+    const cells = new Map(), spots = [];
+    const place = (ref, p, closed) => {
+      const cx = Math.floor(p[0] / near), cy = Math.floor(p[1] / near);
+      for (let i = -1; i < 2; i++) for (let j = -1; j < 2; j++) for (const spot of cells.get((cx + i) + ':' + (cy + j)) || []) if (Math.hypot(spot.p[0] - p[0], spot.p[1] - p[1]) <= near && (closed || !spot.refs.some(r => r.e === ref.e))) { spot.refs.push(ref); return; }
+      const spot = { p, refs: [ref] }, key = cx + ':' + cy;
+      if (cells.has(key)) cells.get(key).push(spot); else cells.set(key, [spot]);
+      spots.push(spot);
     };
     place({ e: ORIGIN, k: 'p' }, [0, 0]);
     for (const e of out) {
@@ -562,8 +490,9 @@ export function adoptSketch(entities, constraints, { infer = false, id = n => n 
       else if (e.t === 'arc') { place({ e: e.id, k: 's' }, [e.c[0] + e.r * Math.cos(e.a0), e.c[1] + e.r * Math.sin(e.a0)]); place({ e: e.id, k: 'e' }, [e.c[0] + e.r * Math.cos(e.a1), e.c[1] + e.r * Math.sin(e.a1)]); place({ e: e.id, k: 'c' }, e.c); }
       else if (e.t === 'circle') place({ e: e.id, k: 'c' }, e.c);
       else if (e.t === 'point') place({ e: e.id, k: 'p' }, e.p);
+      else if (e.t === 'spline' && e.pts.length > 1) { place({ e: e.id, k: 'a' }, e.pts[0]); place({ e: e.id, k: 'b' }, e.pts[e.pts.length - 1], true); }
     }
-    for (const refs of spots.values()) {
+    for (const { refs } of spots) {
       for (let i = 1; i < refs.length; i++) {
         const a = refs[0].e + '.' + refs[0].k, b = refs[i].e + '.' + refs[i].k;
         if (find(a) === find(b)) continue;
@@ -582,10 +511,4 @@ export function adoptSketch(entities, constraints, { infer = false, id = n => n 
     }
   }
   return { entities: out, cons: [...cons, ...added], replaced };
-}
-
-/** The chosen profiles of a feature after adoptSketch replaced entities: every old id in a profile key becomes the ids of its parts. */
-export function renameProfiles(profiles, replaced) {
-  if (!Array.isArray(profiles) || !replaced || !Object.keys(replaced).length) return profiles;
-  return profiles.map(key => key.split('+').flatMap(id => replaced[id] || [id]).sort().join('+'));
 }

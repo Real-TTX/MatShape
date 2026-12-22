@@ -1,10 +1,10 @@
 /* MatShape – the view cube in the corner of the 3D view (like the cube of the CAD tools on the web).
    It always shows how the model is turned: its faces are named (Top, Front, Right, ...) and turn with the camera.
    A click on a face looks straight at it, a click on an edge or a corner turns the view to look across it; a drag on the cube turns the model.
-   It has a three.js renderer of its own on a small canvas and draws whenever the main view draws. */
+   It has a three.js renderer of its own on a small canvas and draws whenever the main view was turned. */
 
 import * as THREE from '/lib/three/three.module.js';
-import { isDark } from './viewport.js';
+import { isDark } from './view-theme.js';
 import { t } from './util.js';
 
 const EDGE = 0.17;   // how far from the border a click counts as an edge or a corner (the cube is 1 wide)
@@ -14,7 +14,6 @@ export class ViewCube {
     this.canvas = canvas;
     this.vp = viewport;
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     this.renderer.setClearColor(0x000000, 0);
     this.scene = new THREE.Scene();
     this.camera = new THREE.OrthographicCamera(-0.9, 0.9, 0.9, -0.9, 0.1, 10);
@@ -36,12 +35,17 @@ export class ViewCube {
 
     this.bind();
     new ResizeObserver(() => this.resize()).observe(canvas);
+    viewport.on('screen', () => this.resize());
+    // three.js has brought its things back by then
+    canvas.addEventListener('webglcontextrestored', () => this.render());
     this.resize();
-    viewport.onRender = () => this.render();
+    viewport.onRender = () => { if (!this.camera.quaternion.equals(viewport.camera.quaternion)) this.render(); };
   }
 
   /** The faces with their names, in the colours of the theme. */
   build() {
+    for (const o of this.group.children) o.geometry.dispose();
+    this.edges?.dispose();
     this.group.clear();
     const dark = isDark();
     // three.js order of the materials: +x, -x, +y, -y, +z, -z (local) = right, left, top, bottom, front, back (world)
@@ -49,8 +53,8 @@ export class ViewCube {
     this.materials?.forEach(m => { m.map?.dispose(); m.dispose(); });
     this.materials = names.map(name => new THREE.MeshLambertMaterial({ map: this.label(t('View.Cube.' + name), dark) }));
     const cube = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), this.materials);
-    const edges = new THREE.LineSegments(new THREE.EdgesGeometry(cube.geometry), new THREE.LineBasicMaterial({ color: dark ? 0x9ca3af : 0x4b5563 }));
-    this.group.add(cube, edges);
+    this.edges = new THREE.LineBasicMaterial({ color: dark ? 0x9ca3af : 0x4b5563 });
+    this.group.add(cube, new THREE.LineSegments(new THREE.EdgesGeometry(cube.geometry), this.edges));
     this.cube = cube;
     this.render();
   }
@@ -80,6 +84,7 @@ export class ViewCube {
 
   resize() {
     const r = this.canvas.getBoundingClientRect();
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     if (r.width && r.height) this.renderer.setSize(r.width, r.height, false);
     this.render();
   }

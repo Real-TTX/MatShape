@@ -7,7 +7,7 @@ import { add, cross, dot, norm, scale, sub } from './topo.js';
 // ---- moving faces: every vertex goes where each face around it is offset by its own distance ---------------------------------
 
 /**
- * New vertices for a mesh whose faces move along their normals: distOf(faceNumber, point) -> distance (positive outwards). Per vertex the faces around it
+ * New vertices for a mesh whose faces move along their normals: distOf(faceNumber, point, normal) -> distance (positive outwards). Per vertex the faces around it
  * (grouped by face number, their normals weighted by area) give planes; the vertex goes to the point that meets them best (least squares, a little damping
  * for faces that are nearly parallel). Exact for flat faces (a box shrinks to a box), close for round ones.
  */
@@ -28,7 +28,7 @@ export function offsetVertices(topo, distOf) {
     const p = topo.P(v);
     const A = [[1e-6, 0, 0], [0, 1e-6, 0], [0, 0, 1e-6]], B = [0, 0, 0];
     for (const [face, sum] of groups[v]) {
-      const n = norm(sum), s = distOf(face, p);
+      const n = norm(sum), s = distOf(face, p, n);
       for (let i = 0; i < 3; i++) { B[i] += n[i] * s; for (let j = 0; j < 3; j++) A[i][j] += n[i] * n[j]; }
     }
     const d = solve3(A, B) || [0, 0, 0];
@@ -46,6 +46,15 @@ function solve3(M, b) {
 
 // ---- hole -----------------------------------------------------------------------------------------------------------------------
 
+/** How deep a countersink goes until it is as narrow as the hole. */
+const sinkDepth = spec => (spec.csR - spec.r) / Math.tan((spec.csAngle || 90) * Math.PI / 360);
+
+/** Is the counterbore or countersink of a hole (spec: see holeProfile) wider than the hole and less deep? Else a pin stays in the middle, or nothing is to be seen of it. */
+export function counterFits(spec) {
+  if (spec.kind === 'cbore') return spec.cbR > spec.r && spec.cbDepth > 0 && spec.cbDepth < spec.depth;
+  return spec.kind !== 'csink' || (spec.csR > spec.r && sinkDepth(spec) < spec.depth);
+}
+
 /**
  * The half profile of a hole (radius, height; 0 = the face, negative into the material), counter-clockwise: simple, counterbore or countersink, a drill
  * point at the bottom of a blind hole. spec: { kind, r, depth, through, cbR, cbDepth, csR, csAngle (degrees), tipAngle (degrees) }.
@@ -55,8 +64,7 @@ export function holeProfile(spec) {
   const pts = [[0, eps]];
   if (spec.kind === 'cbore' && spec.cbR > spec.r) pts.push([spec.cbR, eps], [spec.cbR, -spec.cbDepth], [spec.r, -spec.cbDepth]);
   else if (spec.kind === 'csink' && spec.csR > spec.r) {
-    const h = (spec.csR - spec.r) / Math.tan((spec.csAngle || 90) * Math.PI / 360);
-    pts.push([spec.csR + eps, eps], [spec.csR, 0], [spec.r, -h]);
+    pts.push([spec.csR + eps, eps], [spec.csR, 0], [spec.r, -sinkDepth(spec)]);
   } else pts.push([spec.r, eps]);
   pts.push([spec.r, -spec.depth]);
   if (!spec.through && spec.tipAngle > 0 && spec.tipAngle < 180) pts.push([0, -spec.depth - spec.r / Math.tan(spec.tipAngle * Math.PI / 360)]);
@@ -70,11 +78,15 @@ export function holeProfile(spec) {
 // ---- sweeping a profile along a path --------------------------------------------------------------------------------------------
 
 /**
- * The frames along a path (parallel transport: the profile does not twist): [{ p, t, n, b }]. start: a direction the first n should point to (else any).
+ * The frames along a path (parallel transport: the profile does not twist): [{ p, t, n, b }]. start: a direction the first n should point to (else any). closed: the last point is
+ * joined to the first one again; what the frame has turned on the way round is spread over the path, so that it fits.
  */
-export function pathFrames(path, startNormal) {
-  const n = path.length, out = [];
-  const tangent = i => norm(sub(path[Math.min(n - 1, i + 1)], path[Math.max(0, i - 1)]));
+export function pathFrames(path, startNormal, closed = false) {
+  const n = path.length, out = [], at = i => (closed ? path[(i + n) % n] : path[Math.max(0, Math.min(n - 1, i))]);
+  const tangent = i => {
+    const back = sub(path[i], at(i - 1)), on = sub(at(i + 1), path[i]), t = add(Math.hypot(...back) > 1e-12 ? norm(back) : [0, 0, 0], Math.hypot(...on) > 1e-12 ? norm(on) : [0, 0, 0]);
+    return Math.hypot(...t) > 1e-9 ? norm(t) : norm(on);
+  };
   let T = tangent(0);
   let N = startNormal ? sub(startNormal, scale(T, dot(startNormal, T))) : null;
   if (!N || Math.hypot(...N) < 1e-9) N = Math.abs(T[2]) < 0.9 ? cross(T, [0, 0, 1]) : cross(T, [1, 0, 0]);
@@ -90,11 +102,22 @@ export function pathFrames(path, startNormal) {
     T = T2;
     N = norm(sub(N, scale(T, dot(N, T))));
     const frame = { p: path[i], t: T, n: N, b: cross(T, N) };
-    if (i > 0 && i < n - 1) {
-      const din = norm(sub(path[i], path[i - 1])), dout = norm(sub(path[i + 1], path[i])), c = dot(din, dout);
+    if (closed || (i > 0 && i < n - 1)) {
+      const din = norm(sub(path[i], at(i - 1))), dout = norm(sub(at(i + 1), path[i])), c = dot(din, dout);
       if (c < 0.99999) { frame.k = norm(sub(dout, din)); frame.s = 1 / Math.cos(Math.acos(Math.max(-1, Math.min(1, c))) / 2); }
     }
     out.push(frame);
+  }
+  if (closed) {
+    // carry the last frame on to the first point: the angle to the frame there
+    const axis = cross(T, out[0].t), s = Math.hypot(...axis), c = dot(T, out[0].t);
+    if (s > 1e-12) { const k = scale(axis, 1 / s), a = Math.atan2(s, c); N = add(add(scale(N, Math.cos(a)), scale(cross(k, N), Math.sin(a))), scale(k, dot(k, N) * (1 - Math.cos(a)))); }
+    // at a real corner (not the small turn between two steps of an arc) the profile stands across the first step of the path, not in the mitre plane
+    const go = norm(sub(path[1], path[0])), turn = cross(out[0].t, go), w = Math.hypot(...turn), first = out[0];
+    const lead = w < 1e-12 ? first.n : (k => { const a = Math.atan2(w, dot(first.t, go)); return add(add(scale(first.n, Math.cos(a)), scale(cross(k, first.n), Math.sin(a))), scale(k, dot(k, first.n) * (1 - Math.cos(a)))); })(scale(turn, 1 / w));
+    if (dot(first.t, go) < Math.cos(8 * Math.PI / 180)) first.lead = { p: first.p, t: go, n: lead, b: cross(go, lead) };
+    const twist = Math.atan2(dot(cross(N, out[0].n), out[0].t), dot(N, out[0].n));
+    if (Math.abs(twist) > 1e-9) out.forEach((f, i) => { const a = twist * i / n, m = add(scale(f.n, Math.cos(a)), scale(f.b, Math.sin(a))); f.n = m; f.b = cross(f.t, m); });
   }
   return out;
 }
@@ -155,8 +178,21 @@ function volumeOf(v, t) {
 
 // ---- loft ---------------------------------------------------------------------------------------------------------------------------
 
-/** A closed polyline resampled to n points evenly along its length. */
-export function resample(loop, n) {
+/** The corners of a closed polyline (it turns by more than 20 degrees there), by position. */
+const cornersOf = loop => loop.map((_, i) => i).filter(i => { const a = norm(sub(loop[i], loop[(i - 1 + loop.length) % loop.length])), b = norm(sub(loop[(i + 1) % loop.length], loop[i])); return dot(a, b) < Math.cos(20 * Math.PI / 180); });
+
+/** A closed polyline resampled to n points along its length; its corners stay points of it. */
+function resample(loop, n) {
+  const out = evenly(loop, n), taken = new Set();
+  for (const c of cornersOf(loop)) {
+    let best = -1, dist = Infinity;
+    out.forEach((p, i) => { const d = Math.hypot(...sub(p, loop[c])); if (d < dist && !taken.has(i)) { dist = d; best = i; } });
+    if (best >= 0) { out[best] = loop[c]; taken.add(best); }
+  }
+  return out;
+}
+
+function evenly(loop, n) {
   const pts = [...loop, loop[0]];
   const lens = [0];
   for (let i = 1; i < pts.length; i++) lens.push(lens[i - 1] + Math.hypot(...sub(pts[i], pts[i - 1])));
@@ -172,23 +208,37 @@ export function resample(loop, n) {
 }
 
 /**
- * The rings of a loft: closed loops (3D) resampled alike, turned the same way round and started at the points that fit best (the least twist).
+ * The rings of a loft: closed loops (3D) resampled alike, turned the same way round and started at the points that fit best (the least twist). Loops with equally many corners
+ * are joined corner to corner.
  */
 export function loftRings(loops, n) {
-  const rings = loops.map(l => resample(l, n));
+  const corners = loops.map(cornersOf), k = corners[0].length, matched = k > 1 && corners.every(c => c.length === k), per = Math.ceil(n / k);
+  if (matched) n = per * k;
+  const rings = loops.map((l, i) => {
+    if (!matched) return resample(l, n);
+    return corners[i].flatMap((c, j) => {
+      // the way from this corner to the next one, evenly
+      const end = corners[i][(j + 1) % k], way = [l[c]];
+      for (let v = c; v !== end;) { v = (v + 1) % l.length; way.push(l[v]); }
+      const lens = way.map(() => 0);
+      for (let v = 1; v < way.length; v++) lens[v] = lens[v - 1] + Math.hypot(...sub(way[v], way[v - 1]));
+      return Array.from({ length: per }, (_, m) => { const s = lens[lens.length - 1] * m / per, v = Math.max(1, lens.findIndex(x => x >= s - 1e-12)); return add(way[v - 1], scale(sub(way[v], way[v - 1]), (s - lens[v - 1]) / ((lens[v] - lens[v - 1]) || 1))); });
+    });
+  });
   const centre = r => scale(r.reduce((s, p) => add(s, p), [0, 0, 0]), 1 / r.length);
   const dir = norm(sub(centre(rings[rings.length - 1]), centre(rings[0])));
   const newell = r => r.reduce((s, p, i) => { const q = r[(i + 1) % r.length]; return add(s, [(p[1] - q[1]) * (p[2] + q[2]), (p[2] - q[2]) * (p[0] + q[0]), (p[0] - q[0]) * (p[1] + q[1])]); }, [0, 0, 0]);
-  for (let k = 0; k < rings.length; k++) if (dot(newell(rings[k]), dir) < 0) rings[k].reverse();
-  for (let k = 1; k < rings.length; k++) {
-    const prev = rings[k - 1], cur = rings[k], c0 = centre(prev), c1 = centre(cur);
+  // (the first point stays the first one, a corner)
+  for (let r = 0; r < rings.length; r++) if (dot(newell(rings[r]), dir) < 0) rings[r] = [rings[r][0], ...rings[r].slice(1).reverse()];
+  for (let r = 1; r < rings.length; r++) {
+    const prev = rings[r - 1], cur = rings[r], c0 = centre(prev), c1 = centre(cur);
     let best = 0, bestD = Infinity;
-    for (let s = 0; s < n; s++) {
+    for (let s = 0; s < n; s += matched ? per : 1) {
       let d = 0;
       for (let j = 0; j < n; j += Math.max(1, Math.floor(n / 32))) d += Math.hypot(...sub(sub(cur[(j + s) % n], c1), sub(prev[j], c0)));
       if (d < bestD) { bestD = d; best = s; }
     }
-    rings[k] = cur.map((_, j) => cur[(j + best) % n]);
+    rings[r] = cur.map((_, j) => cur[(j + best) % n]);
   }
   return rings;
 }

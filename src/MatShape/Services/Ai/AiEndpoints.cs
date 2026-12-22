@@ -8,7 +8,7 @@ namespace MatShape.Services.Ai;
 /// <summary>
 /// The JSON addresses of the AI: the assistant of the editor (<c>POST /live/studios/{id}/ai</c>, the editor right is checked in <see cref="ModelAssistant"/>), the 3D generation
 /// (<c>/live/studios/{id}/ai/mesh</c>, <c>/live/ai/mesh/{run}</c>: <see cref="MeshService"/>) and the helpers of the profile page for
-/// administrators (the models of a provider, the state of a ChatGPT sign-in; checked in <see cref="AiAdmin"/>). A key typed into the page goes as a header, never in the address.
+/// administrators (the models of a provider, the state of a ChatGPT sign-in; checked in <see cref="AiAdmin"/>). A key typed into the page goes in the body, never in the address.
 /// </summary>
 public static class AiEndpoints
 {
@@ -64,12 +64,24 @@ public static class AiEndpoints
 
         app.MapGet("/live/ai/mesh/{run:long}/{what:regex(^(model|stl|thumbnail)$)}", async (long run, string what, HttpContext http, AppDbContext db, CurrentUser me) =>
         {
-            var file = await MeshService.FileAsync(db, http.RequestServices, me.RequiredId, run, what, http.RequestAborted);
-            http.Response.Headers.CacheControl = "private, max-age=3600";
+            (byte[] Bytes, string ContentType, string Format)? file;
+            try
+            {
+                file = await MeshService.FileAsync(db, http.RequestServices, me.RequiredId, run, what, http.RequestAborted);
+            }
+            catch (Exception e) when (e is HttpRequestException or IOException || (e is OperationCanceledException && !http.RequestAborted.IsCancellationRequested))
+            {
+                // Meshy cannot be reached for a moment: the page asks again, "not found" would give the paid figure up
+                http.Response.Headers.CacheControl = "no-store";
+                return Results.StatusCode(StatusCodes.Status502BadGateway);
+            }
+
             if (file is not { } f)
             {
                 return Results.NotFound();
             }
+
+            http.Response.Headers.CacheControl = "private, max-age=3600";
 
             http.Response.Headers["X-Mesh-Format"] = f.Format;
             return Results.Bytes(f.Bytes, f.ContentType);
@@ -78,12 +90,18 @@ public static class AiEndpoints
         app.MapDelete("/live/ai/mesh/{run:long}", async (long run, HttpContext http, AppDbContext db, CurrentUser me)
             => await MeshService.CancelAsync(db, http.RequestServices, me.RequiredId, run, http.RequestAborted) ? Results.NoContent() : Results.NotFound()).AddEndpointFilter(Antiforgery);
 
-        app.MapGet("/live/ai/models", async (AiProvider provider, long? id, string? baseUrl, HttpContext http, AppDbContext db, CurrentUser me) =>
+        // a POST although it only reads: the server calls an address the page names, with a key; nothing but the page itself may start that
+        app.MapPost("/live/ai/models", async (ModelsBody body, HttpContext http, AppDbContext db, CurrentUser me) =>
         {
-            var (models, error) = await AiAdmin.ModelsAsync(new AiContext(db, http.RequestServices, me.RequiredId), id, provider, baseUrl, http.Request.Headers["X-Ai-Key"].ToString(), http.RequestAborted);
+            if (!Enum.TryParse<AiProvider>(body.Provider, out var provider) || !Enum.IsDefined(provider))
+            {
+                return Results.BadRequest();
+            }
+
+            var (models, error) = await AiAdmin.ModelsAsync(new AiContext(db, http.RequestServices, me.RequiredId), body.Id, provider, body.BaseUrl, body.Key, http.RequestAborted);
             http.Response.Headers.CacheControl = "no-store";
             return Results.Json(new { models = models?.Select(m => new { m.Id, m.Name, m.Free }), error }, Json);
-        });
+        }).AddEndpointFilter(Antiforgery);
 
         app.MapGet("/live/ai/profiles/{id:long}/chatgpt", async (long id, HttpContext http, AppDbContext db, CurrentUser me) =>
         {
@@ -107,6 +125,9 @@ public static class AiEndpoints
 
         return await next(context);
     }
+
+    /// <summary>The form of a profile as it is on the page, saved or not.</summary>
+    public sealed record ModelsBody(string? Provider, long? Id, string? BaseUrl, string? Key);
 
     public sealed record AssistBody(
         string? Prompt, JsonElement Content, IReadOnlyList<ErrorBody>? Errors, string? Language, IReadOnlyList<ModelAssistant.Attachment>? Attachments,

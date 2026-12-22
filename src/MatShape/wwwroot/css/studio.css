@@ -8,7 +8,8 @@ html.ms-studiopage, .ms-studiobody { height: 100%; overflow: hidden; overscroll-
 
 .ms-studio {
   position: fixed; inset: 0;
-  display: grid; grid-template-rows: auto auto 1fr auto;
+  /* one column that is never wider than the page: a long text in one of the bars must not push the view and the tools out of sight */
+  display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto 1fr auto;
   padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
   background: var(--mat-bg);
 }
@@ -18,9 +19,9 @@ html.ms-studiopage, .ms-studiobody { height: 100%; overflow: hidden; overscroll-
 .ms-bar__home { display: inline-flex; border-radius: var(--mat-radius); }
 .ms-bar__title { display: flex; flex-direction: column; min-width: 0; flex: 1 1 auto; }
 .ms-bar__name { margin: 0; font-size: var(--mat-fs-md); font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.ms-bar__meta { display: flex; align-items: center; gap: var(--mat-space-2); min-height: 18px; }
+.ms-bar__meta { display: flex; align-items: center; gap: var(--mat-space-2); min-width: 0; min-height: 18px; }
 .ms-bar__meta .mat-pill .mat-icon { width: 12px; height: 12px; }
-.ms-save { font-size: var(--mat-fs-xs); color: var(--mat-text-muted); }
+.ms-save { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--mat-fs-xs); color: var(--mat-text-muted); }
 .ms-save[data-state="offline"], .ms-save[data-state="conflict"] { color: var(--mat-warning-text); }
 .ms-save[data-state="error"] { color: var(--mat-danger-text); }
 .ms-bar__actions { display: flex; align-items: center; gap: var(--mat-space-1); }
@@ -38,15 +39,18 @@ html.ms-studiopage, .ms-studiobody { height: 100%; overflow: hidden; overscroll-
 /* the sketch toolbar shows icons only, like OnShape: there are many tools; the names and keys stand in the tips */
 .ms-tools--icons .ms-tool { min-width: 36px; padding-inline: 6px; }
 .ms-tools--icons .ms-tool > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-/* it needs about 1490 px: narrower desktops get tighter buttons (it fits from about 1240 px on), and below that a second row
-   rather than Finish scrolled out of sight; phones (up to 720 px) keep the one scrolling row */
+/* it needs about 1490 px: narrower desktops get tighter buttons (it fits from about 1240 px on); then see "the toolbars on every width" below */
 @media (max-width: 1535px) {
   .ms-tools--icons { gap: 1px; }
   .ms-tools--icons .ms-tool { min-width: 30px; padding-inline: 3px; }
   .ms-tools--icons .ms-tools__sep { margin-inline: 2px; }
 }
-@media (min-width: 721px) {
-  .ms-tools--icons { flex-wrap: wrap; overflow-x: visible; row-gap: 2px; }
+.ms-tools__row { display: flex; flex-wrap: wrap; align-items: stretch; gap: inherit; row-gap: 2px; flex: 1 1 auto; min-width: 0; max-height: calc(var(--ms-tool-h) * var(--ms-tool-rows) + 2px * (var(--ms-tool-rows) - 1)); overflow: hidden; }
+.ms-tools__more.is-on { background: var(--mat-accent-soft-strong); color: var(--mat-accent-text); }
+/* the open row lies over the view and its panels, also where the toolbar is tinted */
+.ms-tools--sketch.is-open { background: color-mix(in srgb, var(--mat-accent) 14%, var(--mat-surface)); }
+@media (max-width: 720px), (pointer: coarse) {
+  .ms-tools--icons .ms-tool { min-width: 44px; }
 }
 .ms-dimedit__label { font-size: var(--mat-fs-xs); color: var(--mat-text-muted); white-space: nowrap; padding-inline: 4px 2px; }
 .ms-dimedit__small { width: 5.5rem; }
@@ -88,13 +92,16 @@ html.ms-studiopage, .ms-studiobody { height: 100%; overflow: hidden; overscroll-
 .ms-side-toggle { position: absolute; left: var(--mat-space-2); bottom: var(--mat-space-2); z-index: 6; }
 .ms-side-toggle { left: calc(280px + var(--mat-space-2)); transition: left var(--mat-dur) var(--mat-ease); }
 .is-side-closed .ms-side-toggle { left: var(--mat-space-2); }
+/* a low window: a form takes the whole height of the view, the button stands beside it */
+@media (min-width: 721px) and (max-height: 860px) {
+  .is-dialog { --ms-form-w: calc(320px + var(--mat-space-3)); }
+  .is-dialog .ms-side-toggle { left: calc(280px + var(--mat-space-2) + var(--ms-form-w)); }
+  .is-dialog.is-side-closed .ms-side-toggle { left: calc(var(--mat-space-2) + var(--ms-form-w)); }
+  .is-dialog .ms-dialog { max-height: calc(100% - 2 * var(--mat-space-3)); }
+}
 
 /* the feature list */
 .ms-tree, .ms-parts { list-style: none; margin: 0; padding: 0 var(--mat-space-1); }
-.ms-tree ul { list-style: none; margin: 0; padding: 0 0 0 var(--mat-space-4); }
-.ms-tree__defaults summary { display: flex; align-items: center; gap: var(--mat-space-2); padding: 6px var(--mat-space-2); border-radius: var(--mat-radius-sm); cursor: pointer; color: var(--mat-text-muted); font-size: var(--mat-fs-sm); }
-.ms-tree__defaults summary .mat-icon { width: 16px; height: 16px; }
-.ms-tree__defaults summary:hover { background: var(--mat-surface-2); }
 .ms-tree__item, .ms-parts__item {
   display: flex; align-items: center; gap: var(--mat-space-2); min-height: 32px; padding: 2px var(--mat-space-1) 2px var(--mat-space-2);
   border-radius: var(--mat-radius-sm); font-size: var(--mat-fs-sm); cursor: default; user-select: none;
@@ -103,7 +110,7 @@ html.ms-studiopage, .ms-studiobody { height: 100%; overflow: hidden; overscroll-
 .ms-tree__item:focus-visible, .ms-parts__item:focus-visible { outline: none; box-shadow: var(--mat-focus-ring); }
 .ms-tree__item.is-current, .ms-parts__item.is-selected { background: var(--mat-accent-soft); }
 .ms-tree__item.is-editing { background: var(--mat-accent-soft-strong); font-weight: 600; }
-.ms-tree__item.is-suppressed .ms-tree__name { text-decoration: line-through; color: var(--mat-text-faint); }
+.ms-tree__item.is-suppressed .ms-tree__name { text-decoration: line-through; color: var(--mat-text-muted); }
 .ms-tree__item.is-rolled { opacity: .45; }
 .ms-tree__item.is-error .ms-tree__name { color: var(--mat-danger-text); }
 .ms-tree__item--plain { color: var(--mat-text-muted); }
@@ -118,9 +125,15 @@ html.ms-studiopage, .ms-studiobody { height: 100%; overflow: hidden; overscroll-
 }
 .ms-tree__item:hover .ms-tree__btn, .ms-parts__item:hover .ms-tree__btn, .ms-tree__btn:focus-visible, .ms-tree__btn[aria-expanded="true"] { opacity: 1; }
 .ms-tree__btn:hover { background: var(--mat-surface-3); color: var(--mat-text); }
-.ms-parts__item.is-hidden .ms-parts__name { color: var(--mat-text-faint); }
-.ms-parts__none { padding: var(--mat-space-2) var(--mat-space-3); color: var(--mat-text-faint); font-size: var(--mat-fs-sm); }
-@media (pointer: coarse) { .ms-tree__btn { opacity: 1; width: 34px; height: 34px; } .ms-tree__item, .ms-parts__item { min-height: 40px; } }
+.ms-parts__item.is-hidden .ms-parts__name { color: var(--mat-text-muted); }
+.ms-parts__none { padding: var(--mat-space-2) var(--mat-space-3); color: var(--mat-text-muted); font-size: var(--mat-fs-sm); }
+@media (pointer: coarse) {
+  .ms-tree__btn { opacity: 1; width: 36px; height: 40px; }
+  .ms-tree__item, .ms-parts__item { min-height: 40px; padding-block: 0; }
+  .ms-bar__home, .ms-swatch-btn { position: relative; }
+  .ms-bar__home::after { content: ''; position: absolute; inset: -6px; }
+  .ms-swatch-btn::after { content: ''; position: absolute; inset: -9px -8px; }
+}
 
 /* the rollback bar: the features below it are not run */
 .ms-tree__rollback { display: flex; align-items: center; gap: var(--mat-space-2); min-height: 14px; padding: 2px var(--mat-space-2); }
@@ -131,7 +144,8 @@ html.ms-studiopage, .ms-studiobody { height: 100%; overflow: hidden; overscroll-
 /* the view */
 .ms-view { position: relative; min-width: 0; min-height: 0; overflow: hidden; background: linear-gradient(180deg, var(--mat-surface) 0%, var(--mat-surface-3) 100%); touch-action: none; }
 .ms-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; outline: none; touch-action: none; }
-.ms-canvas:focus-visible { box-shadow: inset var(--mat-focus-ring); }
+.ms-canvas:focus-visible { box-shadow: none; border-radius: 0; }
+.is-tabbing .ms-canvas:focus-visible { box-shadow: inset var(--mat-focus-ring); }
 .is-picking .ms-canvas { cursor: crosshair; }
 .ms-triad { position: absolute; left: var(--mat-space-2); bottom: calc(var(--mat-space-2) + 44px); width: 72px; height: 72px; pointer-events: none; }
 
@@ -150,22 +164,22 @@ html.ms-studiopage, .ms-studiobody { height: 100%; overflow: hidden; overscroll-
 /* the section view: a bar at the bottom of the view (plane, place of the cut, which side stays) */
 .ms-section {
   position: absolute; left: 50%; bottom: var(--mat-space-3); transform: translateX(-50%); z-index: 6;
-  display: flex; align-items: center; gap: var(--mat-space-2); padding: 4px 6px 4px var(--mat-space-3); max-width: calc(100% - 2 * var(--mat-space-3));
+  display: flex; align-items: center; gap: var(--mat-space-2); padding: 4px 6px 4px var(--mat-space-3); max-width: calc(100% - 2 * (var(--mat-space-3) + 52px));
   background: var(--mat-surface); border: 1px solid var(--mat-border); border-radius: var(--mat-radius); box-shadow: var(--mat-shadow-2); font-size: var(--mat-fs-sm);
 }
 .ms-section[hidden] { display: none; }
 .ms-section__title { display: inline-flex; align-items: center; gap: var(--mat-space-1); font-weight: 600; white-space: nowrap; }
 .ms-section__title .mat-icon { width: 16px; height: 16px; color: var(--mat-accent-text); }
 .ms-section .mat-select { width: auto; min-width: 7rem; }
-.ms-section__range { width: min(220px, 24vw); accent-color: var(--mat-accent); }
+.ms-section__range { flex: 0 1 min(220px, 24vw); width: 0; min-width: 60px; accent-color: var(--mat-accent); }
+.ms-section .mat-btn { flex: none; }
 .ms-section__value { width: 5.5rem; text-align: right; }
 .ms-section .mat-btn[aria-pressed="true"] { color: var(--mat-accent-text); background: var(--mat-accent-soft); }
-@media (max-width: 720px) { .ms-section__title > span { display: none; } .ms-section__range { width: 28vw; } }
 
 /* the dialog of a feature, over the view at the top left (like the feature dialogs of the CAD tools) */
 .ms-dialog {
   position: absolute; top: var(--mat-space-3); left: var(--mat-space-3); z-index: 8;
-  display: flex; flex-direction: column; width: min(320px, calc(100% - 2 * var(--mat-space-3) - 48px)); max-height: calc(100% - 2 * var(--mat-space-3));
+  display: flex; flex-direction: column; width: min(320px, calc(100% - 2 * var(--mat-space-3) - 48px)); max-height: calc(100% - var(--mat-space-3) - 56px); /* the button of the list stays free */
   background: var(--mat-surface); border: 1px solid var(--mat-border); border-radius: var(--mat-radius-lg); box-shadow: var(--mat-shadow-3);
 }
 .ms-dialog[hidden] { display: none; }
@@ -208,9 +222,6 @@ html.ms-studiopage, .ms-studiobody { height: 100%; overflow: hidden; overscroll-
 .ms-expr-out.is-error { color: var(--mat-danger-text); }
 .ms-prefixed { display: flex; align-items: center; gap: var(--mat-space-1); }
 .ms-prefixed__mark { color: var(--mat-text-muted); }
-.ms-kv { display: grid; grid-template-columns: max-content 1fr; gap: 2px var(--mat-space-3); margin: 0; font-size: var(--mat-fs-sm); }
-.ms-kv dt { color: var(--mat-text-muted); }
-.ms-kv dd { margin: 0; font-variant-numeric: tabular-nums; }
 .ms-colorinput { position: fixed; left: -100px; top: 0; width: 1px; height: 1px; opacity: 0; }
 
 /* the hint over the view and the result of a measurement */
@@ -241,9 +252,11 @@ html.ms-studiopage, .ms-studiobody { height: 100%; overflow: hidden; overscroll-
   display: flex; align-items: center; gap: var(--mat-space-1); min-height: 40px; padding: 0 var(--mat-space-2) env(safe-area-inset-bottom);
   background: var(--mat-glass); border-top: 1px solid var(--mat-border);
 }
+.ms-tabsbar { min-width: 0; }
 .ms-tabsbar__list { display: flex; align-items: stretch; gap: 2px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
 .ms-tabsbar__grow { flex: 1 1 auto; }
-.ms-tabsbar__status { color: var(--mat-text-faint); font-size: var(--mat-fs-xs); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 40%; }
+.ms-tabsbar__status { min-width: 0; color: var(--mat-text-muted); font-size: var(--mat-fs-xs); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 60%; font-family: inherit; }
+.ms-tabsbar > .mat-btn { flex: none; }
 .ms-tab { display: flex; align-items: center; border-radius: var(--mat-radius-sm) var(--mat-radius-sm) 0 0; border-bottom: 2px solid transparent; }
 .ms-tab.is-active { background: var(--mat-surface); border-bottom-color: var(--mat-accent); }
 .ms-tab__btn { display: inline-flex; align-items: center; gap: var(--mat-space-1); min-height: 36px; padding: 0 var(--mat-space-3); border: 0; background: transparent; color: var(--mat-text-muted); font: inherit; font-size: var(--mat-fs-sm); cursor: pointer; white-space: nowrap; }
@@ -268,10 +281,12 @@ html.ms-studiopage, .ms-studiobody { height: 100%; overflow: hidden; overscroll-
   .ms-viewtools { top: var(--mat-space-2); right: var(--mat-space-2); }
   .ms-bar__theme { display: none; }
   .ms-hud { top: auto; bottom: var(--mat-space-3); }
-  .ms-measure { right: var(--mat-space-2); left: var(--mat-space-2); bottom: 56px; max-width: none; }
+  .ms-measure { right: calc(var(--mat-space-2) + 56px); left: var(--mat-space-2); max-width: none; }
 }
 @media (pointer: coarse) {
   .ms-vbtn { width: 42px; height: 42px; }
+  .ms-asmlist > li > .ms-asmlist__name, .ms-views__name { min-height: 40px; }
+  .ms-dialog__name { min-height: 36px; }
 }
 
 /* ---- the view cube (top right of the view) ------------------------------------------------------------------------- */
@@ -282,7 +297,10 @@ html.ms-studiopage, .ms-studiobody { height: 100%; overflow: hidden; overscroll-
   position: absolute; top: 2px; display: inline-grid; place-items: center; width: 26px; height: 26px; padding: 0; border: 0; border-radius: 50%;
   background: transparent; color: var(--mat-text-muted); cursor: pointer; opacity: .7;
 }
+/* a view with a scheme of its own may be dark while the app is light, and the other way round */
+[data-view-theme]:not([data-view-theme="auto"]) .ms-cube__roll { background: var(--mat-surface); opacity: 1; }
 .ms-cube__roll:hover, .ms-cube__roll:focus-visible { opacity: 1; background: var(--mat-surface); color: var(--mat-text); box-shadow: var(--mat-shadow-1); outline: none; }
+.ms-cube__roll:focus-visible { box-shadow: var(--mat-focus-ring); }
 .ms-cube__roll .mat-icon { width: 16px; height: 16px; }
 .ms-cube__roll--left { left: 0; }
 .ms-cube__roll--right { right: 0; }
@@ -313,7 +331,7 @@ html.ms-studiopage, .ms-studiobody { height: 100%; overflow: hidden; overscroll-
 .ms-ai__msg--error { align-self: flex-start; background: var(--mat-surface-2); color: var(--mat-danger-text); border: 1px solid var(--mat-danger); }
 .ms-ai__msg--busy { align-self: flex-start; display: flex; align-items: center; gap: var(--mat-space-2); color: var(--mat-text-muted); }
 .ms-ai__meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--mat-space-2); margin-top: var(--mat-space-2); }
-.ms-ai__tokens { color: var(--mat-text-faint); font-size: var(--mat-fs-xs); }
+.ms-ai__tokens { color: var(--mat-text-muted); font-size: var(--mat-fs-xs); }
 .ms-ai__warn { margin-top: var(--mat-space-2) !important; color: var(--mat-warning-text); }
 .ms-ai__warn .mat-icon { width: 14px; height: 14px; vertical-align: -2px; }
 .ms-ai__link { display: inline-flex; align-items: center; gap: var(--mat-space-1); margin-top: var(--mat-space-2); color: var(--mat-accent-text); }
@@ -436,13 +454,8 @@ html.ms-studiopage, .ms-studiobody { height: 100%; overflow: hidden; overscroll-
 .ms-asmlist__name { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: var(--mat-space-2); border: 0; background: none; padding: 4px; border-radius: var(--mat-radius-sm); color: inherit; text-align: left; cursor: pointer; }
 .ms-asmlist__name.is-selected { background: var(--mat-accent-soft); }
 .ms-asmlist__dot { width: 10px; height: 10px; border-radius: 3px; flex: none; border: 1px solid var(--mat-border); }
-.ms-asmlist__mate { display: flex; align-items: center; gap: var(--mat-space-1); width: 100%; }
-.ms-asmlist__mate > span { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ms-asmlist__mate .mat-icon { width: 16px; height: 16px; }
-.ms-asmlist__mate.is-conflict { color: var(--mat-danger-text); }
 .ms-asmlist__value { display: grid; grid-template-columns: 4.5rem 5rem minmax(0, 1fr); align-items: center; gap: var(--mat-space-1); width: 100%; font-size: var(--mat-fs-xs); color: var(--mat-text-muted); padding-left: 20px; }
 .ms-asmlist__range { width: 100%; accent-color: var(--mat-accent); }
-.ms-asmplace { display: flex; flex-direction: column; gap: var(--mat-space-2); padding: var(--mat-space-2) var(--mat-space-3); }
 .ms-asminsert { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; min-width: 18rem; }
 .ms-asminsert__studio { display: flex; align-items: center; gap: var(--mat-space-2); font-weight: 650; margin-top: var(--mat-space-2); }
 .ms-asminsert__part { display: flex; align-items: center; gap: var(--mat-space-2); width: 100%; padding: 6px var(--mat-space-2); border: 1px solid var(--mat-border); border-radius: var(--mat-radius-sm); background: var(--mat-surface); color: inherit; cursor: pointer; text-align: left; }
@@ -455,9 +468,10 @@ html.ms-studiopage, .ms-studiobody { height: 100%; overflow: hidden; overscroll-
 .ms-sheet[hidden] { display: none; }
 .ms-sheet__svg { display: block; margin: 16px auto; background: #ffffff; box-shadow: var(--mat-shadow-2); user-select: none; }
 .ms-sheet[data-tool="dim"], .ms-sheet[data-tool="dia"], .ms-sheet[data-tool="detail"] { cursor: crosshair; }
-.ms-sheet__empty { margin: var(--mat-space-8) auto; max-width: 30rem; text-align: center; }
 .ms-drawpanel { display: flex; flex-direction: column; gap: var(--mat-space-2); padding: 0 var(--mat-space-3) var(--mat-space-3); }
 .ms-drawpanel .mat-field { margin: 0; }
+.ms-drawpanel .ms-dialog__pair { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); }
+.ms-drawpanel .mat-select { padding-inline: 8px 28px; text-overflow: ellipsis; }
 .is-drawing .ms-viewtools, .is-drawing .ms-cube, .is-drawing .ms-triad, .is-drawing .ms-section { display: none; }
 
 /* the drawing: the sheet on the left (white like paper, also in dark mode), the settings on the right */
@@ -471,7 +485,7 @@ html.ms-studiopage, .ms-studiobody { height: 100%; overflow: hidden; overscroll-
 .ms-drawdlg__side { display: flex; flex-direction: column; gap: var(--mat-space-2); max-height: 70vh; overflow: auto; padding-right: 2px; }
 .ms-drawdlg__side .mat-field { margin: 0; }
 .ms-drawdlg__side .mat-field[hidden] { display: none; }
-.ms-drawdlg__row { display: grid; grid-template-columns: 1fr 1fr; gap: var(--mat-space-2); }
+.ms-drawdlg__row { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: var(--mat-space-2); }
 @media (max-width: 860px) { .ms-drawdlg__body { grid-template-columns: 1fr; } .ms-drawdlg__side { max-height: none; } }
 dialog.ms-imgdlg.is-dropping .ms-imgdlg__view { outline: 2px dashed var(--mat-accent); outline-offset: 4px; }
 @media (max-width: 760px) {
@@ -521,9 +535,7 @@ dialog.ms-meshdlg.is-dropping .ms-meshdlg__drop { outline: 2px dashed var(--mat-
 .ms-snapglyph { position: absolute; left: 0; top: 0; pointer-events: none; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 4px; background: #f59e0b; color: #111827;
   font: 700 11px/18px var(--mat-mono); text-align: center; box-shadow: var(--mat-shadow-1); }
 .ms-snapglyph.is-dot { min-width: 12px; width: 12px; height: 12px; padding: 0; border-radius: 50%; font-size: 0; border: 2px solid #fff; }
-.ms-snapglyph[hidden], .ms-drawhud[hidden] { display: none; }
-.ms-drawhud { position: absolute; left: 0; top: 0; pointer-events: none; padding: 1px 6px; border-radius: var(--mat-radius-xs); background: var(--mat-surface); color: var(--mat-text);
-  border: 1px solid var(--mat-border); font-size: var(--mat-fs-xs); white-space: nowrap; box-shadow: var(--mat-shadow-1); }
+.ms-snapglyph[hidden] { display: none; }
 .ms-selbox { position: absolute; pointer-events: none; border: 1.5px solid #2563eb; background: rgba(37, 99, 235, .08); }
 .ms-selbox.is-crossing { border-style: dashed; border-color: #16a34a; background: rgba(22, 163, 74, .08); }
 .ms-dim.is-preview { pointer-events: none; border-color: var(--mat-accent); }
@@ -532,3 +544,778 @@ dialog.ms-meshdlg.is-dropping .ms-meshdlg__drop { outline: 2px dashed var(--mat-
 .ms-dimedit.is-driven input { color: var(--mat-text-muted); }
 .ms-dimedit .mat-btn[aria-pressed="true"] { color: var(--mat-accent-text); background: var(--mat-accent-soft); }
 .ms-dims.is-busy .ms-dim, .ms-dims.is-busy .ms-glyph { pointer-events: none; }
+
+/* the 3D view (handles.js): the value beside a handle while it is dragged */
+.ms-handletag { position: absolute; z-index: 4; transform: translate(-50%, -100%); padding: 2px 8px; border-radius: var(--mat-radius-sm); border: 1px solid var(--mat-border); background: var(--mat-surface); color: var(--mat-text);
+  font-size: var(--mat-fs-sm); font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; pointer-events: none; box-shadow: var(--mat-shadow-1); }
+
+/* ---- assemblies: rows with the state of an instance or a mate, the cards of the chosen one, the parts list ---- */
+.is-readonly .ms-tool--edit { display: none; }
+/* what an assembly has for a reader is one group */
+.is-readonly .ms-tools[data-toolbar="assembly"] .ms-tools__sep { display: none; }
+.ms-asmlist > li.is-hidden > .ms-asmlist__name { opacity: .5; }
+.ms-asmlist > li.is-bad > .ms-asmlist__name { color: var(--mat-danger-text); }
+.ms-asmlist__name > span:not([class]) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ms-asmlist__name > .ms-muted { margin-left: auto; white-space: nowrap; }
+.ms-asmlist__name .mat-icon { width: 16px; height: 16px; flex: none; }
+.ms-asmlist__free { flex: none; min-width: 18px; padding: 0 5px; border-radius: var(--mat-radius-pill); background: var(--mat-surface-3); color: var(--mat-text-muted); font-size: var(--mat-fs-xs); line-height: 18px; text-align: center; font-variant-numeric: tabular-nums; }
+.ms-asmlist__free.is-bad { background: none; color: var(--mat-danger-text); }
+.ms-asmlist__free .mat-icon { width: 14px; height: 14px; }
+.ms-asmlist__why { display: flex; align-items: flex-start; gap: var(--mat-space-1); width: 100%; margin: 0; padding: 0 4px 4px; color: var(--mat-danger-text); font-size: var(--mat-fs-xs); }
+.ms-asmlist__why .mat-icon { width: 14px; height: 14px; flex: none; }
+.ms-asmsum { display: flex; align-items: center; gap: var(--mat-space-1); margin: 0; padding: 0 var(--mat-space-3) var(--mat-space-2); color: var(--mat-text-muted); font-size: var(--mat-fs-xs); }
+.ms-asmsum.is-bad { color: var(--mat-danger-text); }
+.ms-asmsum .mat-icon { width: 14px; height: 14px; flex: none; }
+.ms-asmcard { display: flex; flex-direction: column; gap: var(--mat-space-1); width: 100%; padding: var(--mat-space-2); border-radius: var(--mat-radius-sm); background: var(--mat-surface-2); font-size: var(--mat-fs-xs); }
+.ms-side__part > .ms-asmcard { width: auto; margin: 0 var(--mat-space-2) var(--mat-space-2); }
+.ms-asmcard__head { margin: 0; font-weight: 650; font-size: var(--mat-fs-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ms-asmcard__tools { display: flex; flex-wrap: wrap; gap: var(--mat-space-1); }
+.ms-asmcard .mat-hint { margin: 0; }
+.ms-asmcard .mat-check { min-height: 28px; font-size: var(--mat-fs-xs); }
+.ms-asmrow { display: flex; align-items: center; gap: var(--mat-space-1); }
+.ms-asmrow__label { flex: 0 0 5.5rem; color: var(--mat-text-muted); }
+.ms-asmlist__range { margin: 0; min-width: 0; }
+.ms-asmrow--three { flex-wrap: wrap; }
+.ms-asmrow--three > .ms-asmrow__label { flex-basis: 100%; }
+.ms-asmlist .mat-btn[aria-pressed="true"] { background: var(--mat-accent-soft); color: var(--mat-accent-text); }
+.ms-asmrow > .mat-input, .ms-asmrow > .mat-select { flex: 1 1 0; min-width: 0; width: 0; }
+.ms-asminsert__part .mat-icon { width: 16px; height: 16px; }
+.ms-asmbill__num, .ms-asmbill .mat-table th.ms-asmbill__num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ms-asmbill tfoot td { font-weight: 650; border-top: 1px solid var(--mat-border); }
+
+/* ---- notices that wait for a decision (notices.js), the question when two people changed the same (mergedialog.js) ---- */
+.ms-notice { position: absolute; z-index: 8; left: 50%; bottom: var(--mat-space-3); transform: translateX(-50%); width: min(560px, calc(100% - var(--mat-space-3) * 2 - 56px)); }
+.ms-notice[hidden] { display: none; }
+.ms-notice { border-radius: var(--mat-radius); background: var(--mat-surface); box-shadow: var(--mat-shadow-3); }
+.ms-notice .mat-alert { margin: 0; }
+.ms-notice .mat-alert__actions { margin-top: var(--mat-space-2); }
+.ms-merge { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--mat-space-2); }
+.ms-merge__all { display: flex; flex-wrap: wrap; gap: var(--mat-space-2); margin-bottom: var(--mat-space-2); }
+.ms-merge__row { display: flex; align-items: center; gap: var(--mat-space-3); padding: var(--mat-space-2) 0; border-top: 1px solid var(--mat-border); }
+.ms-merge__name { display: flex; align-items: center; gap: var(--mat-space-2); flex: 1 1 0; min-width: 0; font-weight: 600; }
+.ms-merge__name span { overflow: hidden; text-overflow: ellipsis; }
+.ms-merge__sides { display: grid; grid-template-columns: 1fr 1fr; gap: var(--mat-space-2); flex: 1.4 1 0; min-width: 0; }
+.ms-merge__side {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-height: 44px; min-width: 0; padding: var(--mat-space-1) var(--mat-space-3); text-align: start; font: inherit; font-size: var(--mat-fs-sm);
+  border: 1px solid var(--mat-border); border-radius: var(--mat-radius); background: var(--mat-surface); color: var(--mat-text); cursor: pointer;
+}
+.ms-merge__side span { color: var(--mat-text-muted); font-size: var(--mat-fs-xs); }
+.ms-merge__side strong { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ms-merge__side:hover { background: var(--mat-surface-2); }
+.ms-merge__side:focus-visible { outline: none; box-shadow: var(--mat-focus-ring); }
+.ms-merge__side[aria-pressed="true"] { border-color: var(--mat-accent); background: var(--mat-accent-soft-strong); }
+.ms-dialog:focus { outline: none; }
+/* their own shadow would hide the ring of the keyboard */
+.mat-btn--primary:focus-visible, .mat-seg__btn[aria-pressed="true"]:focus-visible { box-shadow: var(--mat-focus-ring); }
+@media (max-width: 720px) {
+  .ms-notice { width: calc(100% - var(--mat-space-2) * 2); bottom: 56px; }
+  .ms-merge__row { flex-direction: column; align-items: stretch; gap: var(--mat-space-2); }
+}
+
+/* ---- drawings: many tools with icons only, the folded settings, the card of what is chosen and the strip of the sheets over the sheet ---- */
+.ms-tools--draw .ms-tool { min-width: 34px; padding-inline: 5px; }
+.ms-tools--draw .ms-tool:not(.ms-tool--file) > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.ms-tools--draw .ms-tool:disabled { opacity: .4; pointer-events: none; }
+.ms-sheet[data-tool="pick"] { cursor: crosshair; }
+.ms-sheet.is-over { cursor: pointer; }
+/* larger than the view when it is zoomed in */
+.ms-sheet__svg { max-width: none; }
+.ms-sheet.is-busy .ms-sheet__svg { opacity: .55; transition: opacity .2s; }
+.ms-drawpanel { overflow: auto; }
+.ms-drawgroup { border-top: 1px solid var(--mat-border); padding-top: var(--mat-space-1); }
+.ms-drawgroup > summary { min-height: 30px; display: list-item; align-content: center; cursor: pointer; font-size: var(--mat-fs-sm); font-weight: 650; border-radius: var(--mat-radius-xs); }
+.ms-drawgroup > summary:focus-visible { outline: none; box-shadow: var(--mat-focus-ring); }
+.ms-drawgroup__body { display: flex; flex-direction: column; gap: var(--mat-space-2); padding: var(--mat-space-1) 0 var(--mat-space-2); }
+.ms-drawgroup__body > .mat-btn { align-self: flex-start; }
+.ms-drawviews { display: grid; grid-template-columns: 1fr; }
+.ms-drawrow { display: flex; align-items: center; gap: var(--mat-space-1); }
+.ms-drawrow__name { flex: 1 1 auto; min-width: 0; min-height: 30px; border: 0; background: none; color: inherit; font: inherit; font-size: var(--mat-fs-sm); text-align: start; padding: 0 var(--mat-space-1); border-radius: var(--mat-radius-xs); cursor: pointer; }
+.ms-drawrow__name:hover { background: var(--mat-surface-2); }
+.ms-drawcard { position: absolute; z-index: 5; top: var(--mat-space-3); right: var(--mat-space-3); width: 272px; max-height: calc(100% - var(--mat-space-3) * 2 - 48px); overflow: auto; display: flex; flex-direction: column; gap: var(--mat-space-2);
+  padding: var(--mat-space-3); border: 1px solid var(--mat-border); border-radius: var(--mat-radius); background: var(--mat-surface); color: var(--mat-text); box-shadow: var(--mat-shadow-2); }
+.ms-drawcard[hidden], .ms-drawbar[hidden] { display: none; }
+.ms-drawcard .mat-field, .ms-drawcard .mat-hint { margin: 0; }
+.ms-drawcard__head { display: flex; align-items: center; gap: var(--mat-space-2); }
+.ms-drawcard__head h3 { flex: 1 1 auto; margin: 0; font-size: var(--mat-fs-sm); font-weight: 650; }
+.ms-drawcard__text { width: 100%; resize: vertical; }
+.ms-drawcard__tools { display: flex; flex-wrap: wrap; gap: var(--mat-space-1); }
+.ms-drawcard__lost { margin: 0; }
+.ms-drawseg { display: flex; }
+.ms-drawseg .mat-seg__btn { flex: 1 1 0; }
+.ms-drawbar { position: absolute; z-index: 5; left: 64px; right: var(--mat-space-3); bottom: var(--mat-space-3); display: flex; flex-direction: column; align-items: flex-start; gap: var(--mat-space-2); pointer-events: none; }
+.ms-drawbar > * { pointer-events: auto; }
+.ms-drawbar__note, .ms-drawbar__pages { display: flex; align-items: center; gap: var(--mat-space-2); padding: var(--mat-space-1) var(--mat-space-2); border: 1px solid var(--mat-border); border-radius: var(--mat-radius); background: var(--mat-surface); color: var(--mat-text); box-shadow: var(--mat-shadow-1); font-size: var(--mat-fs-sm); }
+.ms-drawbar__pages { gap: 2px; padding: 2px; }
+.ms-drawbar__note.is-warn > .mat-icon { color: var(--mat-warning-text); }
+.ms-drawbar__note.is-bad > .mat-icon { color: var(--mat-danger-text); }
+.ms-drawbar__page { min-width: 32px; min-height: 32px; display: inline-grid; place-items: center; border: 0; border-radius: var(--mat-radius-sm); background: none; color: inherit; font: inherit; font-size: var(--mat-fs-sm); cursor: pointer; }
+.ms-drawbar__page:hover { background: var(--mat-surface-2); }
+.ms-drawbar__page:focus-visible { outline: none; box-shadow: var(--mat-focus-ring); }
+.ms-drawbar__page[aria-pressed="true"] { background: var(--mat-accent-soft-strong); color: var(--mat-accent-text); font-weight: 650; }
+.ms-drawbar__page .mat-icon { width: 16px; height: 16px; }
+.ms-drawdlg__stats.is-warn { color: var(--mat-warning-text); }
+@media (pointer: coarse) {
+  .ms-drawbar__page { min-width: 40px; min-height: 40px; }
+  /* the larger text of a finger: two choices do not fit side by side */
+  .ms-drawpanel .ms-dialog__pair:has(select) { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 720px) {
+  .ms-drawcard { top: auto; left: var(--mat-space-2); right: var(--mat-space-2); bottom: 60px; width: auto; max-height: 46%; }
+  .ms-drawbar { right: var(--mat-space-2); bottom: var(--mat-space-2); align-items: flex-end; }
+  .ms-studio:not(.is-side-closed) .ms-drawbar { display: none; }
+}
+
+/* ---- the forms of the features: groups that open with a switch, fields that take something from the view ------------------ */
+.ms-dialog__name { flex: 1 1 auto; width: 100%; min-width: 0; padding: 2px var(--mat-space-1); border: 1px solid transparent; border-radius: var(--mat-radius-sm); background: transparent; color: inherit; font: inherit; text-overflow: ellipsis; }
+.ms-dialog__name:hover { border-color: var(--mat-border); }
+.ms-dialog__name:focus { border-color: var(--mat-accent); background: var(--mat-surface); outline: none; }
+.ms-dialog__option { display: flex; flex-direction: column; gap: var(--mat-space-2); }
+.ms-dialog__group { display: flex; flex-direction: column; gap: var(--mat-space-2); padding-left: var(--mat-space-3); border-left: 2px solid var(--mat-border); }
+.ms-dialog__group[hidden], .ms-dialog__pair[hidden], .ms-dialog__option[hidden] { display: none; }
+.ms-dialog__error.is-warn { background: var(--mat-warning-bg, var(--mat-surface-2)); color: var(--mat-warning-text, var(--mat-text)); }
+.ms-check__value { margin-left: auto; font-size: var(--mat-fs-xs); white-space: nowrap; }
+.ms-edgelist--row { flex-direction: row; align-items: center; justify-content: space-between; }
+.ms-partsfield.is-active > .ms-dialog__pickrow .mat-select { border-color: var(--mat-accent); box-shadow: 0 0 0 1px var(--mat-accent); }
+.ms-menuanchor { position: fixed; width: 1px; height: 1px; padding: 0; border: 0; opacity: 0; pointer-events: none; }
+.ms-measure__row { display: flex; justify-content: space-between; gap: var(--mat-space-4); }
+.ms-check .mat-check__text { flex-direction: row; }
+.ms-dialog__pickrow > .mat-input { flex: 1 1 auto; min-width: 0; }
+.ms-dialog__pickrow > .mat-btn { flex: none; }
+.ms-dialog__foot .ms-dialog__final { margin-left: auto; min-height: 0; }
+.ms-dialog__final[hidden] { display: none; }
+
+/* ---- the panel at the right of the view (sidepanel.js): a column of its own; on a phone it lies over the lower half ------------ */
+.ms-panel { position: relative; z-index: 6; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--mat-surface); border-left: 1px solid var(--mat-border); }
+.ms-panel[hidden] { display: none; }
+.ms-panel__head { display: flex; align-items: center; gap: var(--mat-space-2); padding: var(--mat-space-2) var(--mat-space-2) var(--mat-space-2) var(--mat-space-3); border-bottom: 1px solid var(--mat-border); }
+.ms-panel__title { flex: 1 1 auto; margin: 0; min-width: 0; font-size: var(--mat-fs-md); font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ms-panel__body { flex: 1 1 auto; min-height: 0; overflow: auto; padding: var(--mat-space-3); display: flex; flex-direction: column; gap: var(--mat-space-3); }
+.is-panel .ms-work { grid-template-columns: 280px 1fr minmax(280px, 340px); }
+.is-panel.is-side-closed .ms-work { grid-template-columns: 0 1fr minmax(280px, 340px); }
+.ms-view .ms-viewtools { max-height: calc(100% - 148px); overflow: hidden auto; scrollbar-width: none; }
+@media (max-width: 720px) {
+  .is-panel .ms-work, .is-panel.is-side-closed .ms-work { grid-template-columns: 1fr; }
+  .ms-panel { position: absolute; left: 0; right: 0; bottom: 0; height: 56%; z-index: 8; border-left: 0; border-top: 1px solid var(--mat-border); border-radius: var(--mat-radius-lg) var(--mat-radius-lg) 0 0; box-shadow: var(--mat-shadow-3); }
+  .ms-view .ms-viewtools { max-height: calc(100% - 118px); }
+}
+
+/* ---- the sketcher: tools that share a button, sizes beside the pointer, the panel, the menu at the pointer ---------------------------------------------- */
+.ms-tool-group { display: flex; flex: none; border-radius: var(--mat-radius-sm); }
+.ms-tool-group:hover { background: var(--mat-surface-2); }
+.ms-tools--icons .ms-tool.ms-tool__more { min-width: 16px; padding-inline: 0; margin-inline-start: -4px; color: var(--mat-text-muted); }
+.ms-tool.ms-tool__more .mat-icon { width: 12px; height: 12px; }
+.ms-tool.ms-tool__more[aria-expanded="true"] { color: var(--mat-accent-text); }
+@media (pointer: coarse) { .ms-tools--icons .ms-tool.ms-tool__more { min-width: 28px; } .ms-menu__key { display: none; } }
+.ms-menu__key { margin-inline-start: auto; padding-inline-start: var(--mat-space-3); color: var(--mat-text-muted); font: 500 var(--mat-fs-xs) var(--mat-mono); }
+.ms-menu--sketch, .ms-menu--tools { max-height: min(76vh, 620px); overflow: hidden auto; overscroll-behavior: contain; }
+@media (max-width: 720px) { .ms-menu--sketch, .ms-menu--tools { max-height: 58vh; } }
+.ms-menu-anchor { position: fixed; width: 1px; height: 1px; padding: 0; border: 0; opacity: 0; pointer-events: none; }
+.ms-sizes { position: absolute; left: 0; top: 0; z-index: 11; display: flex; gap: 2px; padding: 2px; border: 1px solid var(--mat-border-strong); border-radius: var(--mat-radius-sm); background: var(--mat-surface); box-shadow: var(--mat-shadow-1); pointer-events: none; }
+.ms-sizes[hidden] { display: none; }
+.ms-sizes.is-touch, .ms-sizes:focus-within { pointer-events: auto; }
+.ms-sizes__field { display: flex; align-items: center; gap: 3px; padding-inline-start: 5px; color: var(--mat-text-muted); font-size: var(--mat-fs-xs); }
+.ms-sizes input { width: 4.6rem; min-height: 0; padding: 2px 4px; border: 1px solid transparent; border-radius: var(--mat-radius-xs); background: none; color: var(--mat-text); font-size: var(--mat-fs-xs); }
+.ms-sizes input:focus { outline: none; border-color: var(--mat-accent); background: var(--mat-accent-soft); }
+.ms-sizes input.is-typed { font-weight: 650; color: var(--mat-accent-text); }
+.ms-sizes input[aria-invalid="true"] { border-color: var(--mat-danger); color: var(--mat-danger-text); }
+.ms-sizes.is-touch input { width: 5.4rem; min-height: 36px; font-size: 16px; }
+.ms-dimedit { max-width: calc(100% - 8px); flex-wrap: wrap; }
+.ms-dimedit .mat-input.ms-dimedit__small { width: 5.5rem; }
+.ms-dimedit select { width: auto; }
+.ms-dialog__summary.is-conflict { color: var(--mat-danger-text); }
+.ms-dialog__summary.is-link { cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; }
+.ms-dialog__summary.is-link:focus-visible { outline: 2px solid var(--mat-accent); outline-offset: 1px; border-radius: 2px; }
+.ms-conslist li { border-radius: var(--mat-radius-xs); }
+.ms-conslist__glyph .mat-icon { width: 13px; height: 13px; }
+.ms-conslist li.is-linked { background: var(--mat-accent-soft); }
+.ms-conslist li.is-selected { box-shadow: inset 3px 0 0 #f59e0b; }
+.ms-allcons > summary { cursor: pointer; padding-block: 2px; font-size: var(--mat-fs-sm); color: var(--mat-text-muted); }
+.ms-dialog__text.ms-conflict-head, .ms-stale .ms-dialog__text { flex-wrap: nowrap; }
+.ms-conflict-head .mat-icon, .ms-stale .mat-icon { flex: none; }
+.ms-conflict { display: grid; gap: var(--mat-space-1); padding: var(--mat-space-2); border: 1px solid var(--mat-danger); border-radius: var(--mat-radius-sm); }
+.ms-conflict .ms-conslist { margin: 0; }
+.ms-conflict__ways { display: flex; flex-wrap: wrap; gap: var(--mat-space-1); }
+.ms-conflict__ways .mat-btn { max-width: 100%; white-space: normal; text-align: start; }
+.ms-entity { display: flex; flex-wrap: wrap; gap: 2px var(--mat-space-2); align-items: baseline; margin: 0; font-size: var(--mat-fs-sm); }
+.ms-entity .mat-mono { flex: 1 0 100%; font-size: var(--mat-fs-xs); }
+.ms-entity__state { font-size: var(--mat-fs-xs); color: var(--mat-text-muted); }
+.ms-entity__state.is-conflict { color: var(--mat-danger-text); }
+.ms-stale { display: grid; gap: var(--mat-space-1); padding: var(--mat-space-2); border: 1px solid var(--mat-warning, #d97706); border-radius: var(--mat-radius-sm); }
+
+/* the list of the parts: search, mass, a name that is typed, parts that are looked at alone */
+.ms-parts__find { padding: var(--mat-space-1) var(--mat-space-3) var(--mat-space-2); }
+.ms-parts__find[hidden] { display: none; }
+.ms-parts__hidden { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; padding: 1px 6px; border: 0; border-radius: var(--mat-radius-sm); background: var(--mat-surface-2); color: var(--mat-text-muted); font: inherit; text-transform: none; letter-spacing: 0; cursor: pointer; }
+.ms-parts__hidden[hidden] { display: none; }
+.ms-parts__hidden:hover { background: var(--mat-surface-3); color: var(--mat-text); }
+.ms-parts__hidden:focus-visible { outline: none; box-shadow: var(--mat-focus-ring); }
+.ms-parts__hidden:not([hidden]) + .ms-side__count { margin-left: 0; }
+.ms-parts__mass { flex: none; font-size: var(--mat-fs-xs); font-variant-numeric: tabular-nums; color: var(--mat-text-muted); }
+.ms-parts__item.is-hidden .ms-swatch { opacity: .4; }
+.ms-parts__item > .ms-swatch-btn { flex: none; }
+.ms-parts__edit.mat-input { flex: 1 1 0; width: 0; min-height: 26px; padding: 0 var(--mat-space-1); margin-left: calc(-1 * var(--mat-space-1) - 1px); }
+.ms-alone { position: absolute; top: var(--mat-space-2); left: 50%; z-index: 7; display: flex; align-items: center; gap: var(--mat-space-2); max-width: calc(100% - 120px); padding: 2px 2px 2px var(--mat-space-3); transform: translateX(-50%); border: 1px solid var(--mat-border-strong); border-radius: 999px; background: var(--mat-surface); box-shadow: var(--mat-shadow-1); font-size: var(--mat-fs-sm); }
+.ms-alone[hidden] { display: none; }
+.ms-alone > .mat-icon { flex: none; width: 16px; height: 16px; color: var(--mat-accent-text); }
+.ms-alone__text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.ms-alone .mat-btn { flex: none; border-radius: 999px; }
+@media (max-width: 720px) { .ms-alone { left: var(--mat-space-2); max-width: calc(100% - 72px); transform: none; } }
+
+/* the panel "Properties": material, numbers that a click copies, appearance */
+.ms-props__about { display: flex; align-items: center; gap: var(--mat-space-2); margin: 0; font-size: var(--mat-fs-sm); }
+.ms-props__about .mat-icon { width: 16px; height: 16px; color: var(--mat-accent-text); }
+.ms-props__name { position: relative; }
+.ms-props__name .ms-swatch { position: absolute; left: 8px; top: 50%; transform: translateY(-50%); }
+.ms-props__name .mat-input { padding-left: 30px; }
+.ms-props__material { display: grid; grid-template-columns: minmax(0, 1fr) 104px; gap: var(--mat-space-2); align-items: end; }
+.ms-props__group { border-top: 1px solid var(--mat-border); padding-top: var(--mat-space-2); }
+.ms-props__group > summary { display: flex; align-items: center; min-height: 26px; cursor: pointer; font-size: var(--mat-fs-xs); font-weight: 650; text-transform: uppercase; letter-spacing: .04em; color: var(--mat-text-muted); list-style: none; }
+.ms-props__group > summary::-webkit-details-marker { display: none; }
+.ms-props__group > summary::after { content: ""; width: 7px; height: 7px; margin: 0 4px 0 auto; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); transition: transform var(--mat-dur) var(--mat-ease); }
+.ms-props__group[open] > summary::after { transform: translateY(-2px) rotate(45deg); }
+.ms-props__group > summary:focus-visible { outline: none; border-radius: var(--mat-radius-xs); box-shadow: var(--mat-focus-ring); }
+.ms-props__body { display: grid; gap: var(--mat-space-1); padding-top: var(--mat-space-1); font-size: var(--mat-fs-sm); }
+.ms-props__row { display: flex; align-items: center; justify-content: space-between; gap: var(--mat-space-2); min-height: 26px; }
+.ms-props__label { color: var(--mat-text-muted); }
+.ms-props__number { min-width: 0; margin-right: -5px; padding: 3px 5px; border: 0; border-radius: var(--mat-radius-xs); background: none; color: var(--mat-text); font-size: var(--mat-fs-sm); font-variant-numeric: tabular-nums; text-align: end; cursor: copy; }
+.ms-props__number:hover { background: var(--mat-surface-2); }
+.ms-props__number:focus-visible { outline: none; box-shadow: var(--mat-focus-ring); }
+.ms-props__number.is-done { background: var(--mat-accent-soft); color: var(--mat-accent-text); }
+.ms-props__unit { margin-left: 4px; color: var(--mat-text-muted); }
+.ms-props__none, .ms-props__wait { color: var(--mat-text-muted); }
+.ms-props__hint { display: flex; gap: var(--mat-space-1); margin: 0 0 var(--mat-space-1); font-size: var(--mat-fs-xs); color: var(--mat-warning-text, var(--mat-text-muted)); }
+.ms-props__hint .mat-icon { flex: none; width: 14px; height: 14px; }
+.ms-props__three, .ms-props__grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 var(--mat-space-3); }
+.ms-props__three, .ms-props__block { padding-top: var(--mat-space-1); }
+.ms-props__three > .ms-props__label { grid-column: 1 / -1; }
+.ms-props__grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 var(--mat-space-4); }
+.ms-props__axis { display: flex; align-items: center; min-width: 0; min-height: 26px; }
+.ms-props__axis .ms-props__number { flex: 1 1 auto; margin: 0; overflow: hidden; text-overflow: ellipsis; }
+.ms-props__letter { flex: none; min-width: 12px; font-size: var(--mat-fs-xs); color: var(--mat-text-muted); }
+.ms-props__main { display: flex; align-items: center; gap: var(--mat-space-2); min-height: 26px; }
+.ms-props__main .ms-props__number { margin: 0; }
+.ms-props__way { margin-left: auto; font-size: var(--mat-fs-xs); color: var(--mat-text-muted); white-space: pre; }
+.ms-props__body > .ms-check { margin-top: var(--mat-space-1); }
+.ms-props__empty { margin: 0; color: var(--mat-text-muted); font-size: var(--mat-fs-sm); }
+
+/* the list of the materials */
+.ms-matpick { position: relative; }
+.ms-matpick__button.mat-input { display: flex; align-items: center; gap: var(--mat-space-1); width: 100%; text-align: start; cursor: pointer; }
+.ms-matpick__button.is-empty { color: var(--mat-text-faint); }
+.ms-matpick__button .mat-icon { flex: none; width: 14px; height: 14px; color: var(--mat-text-muted); }
+.ms-matpick__name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ms-matpick__pop { position: absolute; left: 0; top: calc(100% + 4px); z-index: 20; display: grid; gap: var(--mat-space-1); width: min(300px, calc(100vw - 2 * var(--mat-space-3))); padding: var(--mat-space-2); border: 1px solid var(--mat-border-strong); border-radius: var(--mat-radius); background: var(--mat-surface); box-shadow: var(--mat-shadow-2); }
+.ms-matpick__pop--form { gap: var(--mat-space-2); }
+.ms-matpick__list { max-height: min(300px, 40vh); margin: 0; padding: 0; overflow: auto; overscroll-behavior: contain; list-style: none; }
+.ms-matpick__group { position: sticky; top: 0; padding: var(--mat-space-1) var(--mat-space-1) 2px; background: var(--mat-surface); font-size: var(--mat-fs-xs); font-weight: 650; color: var(--mat-text-muted); }
+.ms-matpick__item { display: flex; align-items: center; gap: var(--mat-space-2); min-height: 28px; padding: 0 var(--mat-space-1); border-radius: var(--mat-radius-xs); font-size: var(--mat-fs-sm); cursor: pointer; scroll-margin-top: 24px; }
+.ms-matpick__item:hover { background: var(--mat-surface-2); }
+.ms-matpick__item.is-active { background: var(--mat-accent-soft); }
+.ms-matpick__item .mat-icon { flex: none; width: 14px; height: 14px; color: var(--mat-accent-text); }
+.ms-matpick__nodot { flex: none; width: 14px; height: 14px; border: 1px dashed var(--mat-border-strong); border-radius: 4px; }
+.ms-matpick__density { flex: none; font-size: var(--mat-fs-xs); font-variant-numeric: tabular-nums; color: var(--mat-text-muted); }
+.ms-matpick__none { padding: var(--mat-space-2) var(--mat-space-1); font-size: var(--mat-fs-sm); color: var(--mat-text-muted); }
+.ms-matpick__pop > .mat-btn { justify-self: start; }
+.ms-matpick__foot { display: flex; gap: var(--mat-space-1); }
+
+/* how a part looks: palette, sliders */
+.ms-look { display: grid; gap: var(--mat-space-2); }
+.ms-palette { display: grid; grid-template-columns: repeat(8, 1fr); gap: 6px; }
+.ms-palette__color { aspect-ratio: 1; min-width: 0; padding: 0; border: 0; border-radius: var(--mat-radius-xs); background: var(--ms-color); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--mat-text) 18%, transparent); cursor: pointer; }
+.ms-palette__color:hover { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--mat-text) 45%, transparent); }
+.ms-palette__color:focus-visible { outline: 2px solid var(--mat-accent); outline-offset: 2px; }
+.ms-palette__color[aria-pressed="true"] { outline: 2px solid var(--mat-text); outline-offset: 2px; }
+.ms-palette__other { justify-self: start; }
+.ms-look__slider { display: grid; grid-template-columns: 1fr auto; align-items: baseline; gap: 2px var(--mat-space-2); }
+.ms-look__slider .mat-label { font-weight: 500; color: var(--mat-text-muted); }
+.ms-look__slider .mat-range { grid-column: 1 / -1; width: 100%; }
+.ms-look__value { font-size: var(--mat-fs-xs); color: var(--mat-text-muted); }
+.ms-look__back { justify-self: start; margin-left: calc(-1 * var(--mat-space-2)); }
+@media (pointer: coarse) { .ms-props__number { min-height: 36px; } .ms-props__row, .ms-props__axis, .ms-props__main { min-height: 36px; } .ms-matpick__item { min-height: 40px; } .ms-parts__edit.mat-input, .ms-props__material .mat-input, .ms-props__name .mat-input, .ms-matpick__pop .mat-input { font-size: 16px; } }
+
+/* ---- variables and configurations: tables one works in like in a spreadsheet, at the right --------------------------------------------------------------------------------- */
+@media (min-width: 721px) {
+  .is-panel .ms-work:has(> .ms-panel[data-panel="variables"]) { grid-template-columns: 280px 1fr clamp(320px, 31vw, 480px); }
+  .is-panel.is-side-closed .ms-work:has(> .ms-panel[data-panel="variables"]) { grid-template-columns: 0 1fr clamp(320px, 31vw, 480px); }
+  .is-panel .ms-work:has(> .ms-panel[data-panel="configurations"]) { grid-template-columns: 280px 1fr clamp(340px, 38vw, 640px); }
+  .is-panel.is-side-closed .ms-work:has(> .ms-panel[data-panel="configurations"]) { grid-template-columns: 0 1fr clamp(340px, 38vw, 640px); }
+}
+.ms-cell[type="text"], .ms-cell:not([type]) { box-sizing: border-box; width: 100%; min-width: 0; height: 28px; margin: 0; padding: 0 6px; border: 1px solid transparent; border-radius: var(--mat-radius-xs); background: none; color: var(--mat-text); font-size: var(--mat-fs-sm); text-overflow: ellipsis; }
+.ms-cell.mat-mono { font-size: var(--mat-fs-xs); }
+.ms-cell::placeholder { color: var(--mat-text-faint); opacity: 1; }
+.ms-cell:not([type="checkbox"], :read-only):hover { border-color: var(--mat-border); }
+.ms-cell:not([type="checkbox"]):focus { outline: none; border-color: var(--mat-accent); background: var(--mat-surface); }
+.ms-cell[aria-invalid="true"] { border-color: var(--mat-danger); color: var(--mat-danger-text); }
+.ms-cell[type="checkbox"] { width: 16px; height: 16px; margin: 0; vertical-align: middle; accent-color: var(--mat-accent); }
+.ms-cell[type="checkbox"].is-inherited { opacity: .5; }
+.ms-cell.is-configured { color: var(--mat-accent-text); font-weight: 600; }
+
+.ms-vars { --ms-vars-cols: minmax(64px, 1.05fr) minmax(64px, 1.1fr) minmax(52px, .75fr) minmax(70px, 1.3fr) 26px; margin: calc(-1 * var(--mat-space-1)) calc(-1 * var(--mat-space-1)) 0; container-type: inline-size; }
+.ms-vars__head, .ms-var { display: grid; grid-template-columns: var(--ms-vars-cols); align-items: center; }
+.ms-vars__head { padding-bottom: 4px; border-bottom: 1px solid var(--mat-border); font-size: var(--mat-fs-xs); color: var(--mat-text-muted); }
+.ms-vars__head span { padding: 0 7px; overflow: hidden; text-overflow: ellipsis; }
+.ms-vars__head span:first-child { padding-left: 16px; }
+.ms-vars__head span:nth-child(3) { text-align: end; }
+.ms-vars__hint { margin: 0; font-size: var(--mat-fs-sm); }
+.ms-var { min-height: 32px; border-bottom: 1px solid color-mix(in srgb, var(--mat-border) 60%, transparent); }
+.ms-var > span { min-width: 0; }
+.ms-var:hover:not(.is-new) { background: color-mix(in srgb, var(--mat-surface-2) 60%, transparent); }
+.ms-var__name { display: flex; align-items: center; }
+.ms-var__mark { flex: none; width: 10px; padding-left: 4px; font-size: var(--mat-fs-xs); color: var(--mat-text-faint); }
+.ms-var__name .ms-cell { padding-left: 3px; }
+.ms-var__value { padding: 0 7px; overflow: hidden; text-align: end; text-overflow: ellipsis; white-space: nowrap; font-size: var(--mat-fs-xs); color: var(--mat-text-muted); }
+.ms-var__value.is-error { color: var(--mat-danger-text); }
+.ms-var__note .ms-cell { color: var(--mat-text-muted); }
+@media (hover: hover) { .ms-var:not(.is-new) .ms-var__note .ms-cell:not(:hover, :focus)::placeholder { color: transparent; } }
+.ms-var__more { justify-self: center; }
+.ms-var:hover .ms-var__more { opacity: 1; }
+.ms-var.is-off .ms-cell, .ms-var.is-off .ms-var__value { color: var(--mat-text-faint); text-decoration: line-through; }
+.ms-var__say { grid-column: 1 / -1; margin: 0; padding: 0 7px 6px 16px; font-size: var(--mat-fs-xs); color: var(--mat-text-muted); }
+.ms-var__say.is-error { color: var(--mat-danger-text); }
+.ms-var__users { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: var(--mat-space-1); margin: 0; padding: 0 7px 8px 14px; list-style: none; }
+.ms-var__user { display: inline-flex; align-items: center; gap: 4px; max-width: 180px; height: 24px; padding: 0 8px; border: 1px solid var(--mat-border); border-radius: 12px; background: var(--mat-surface); color: var(--mat-text); font-size: var(--mat-fs-xs); cursor: pointer; }
+.ms-var__user span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ms-var__user .mat-icon { flex: none; width: 13px; height: 13px; color: var(--mat-accent-text); }
+.ms-var__user:hover { background: var(--mat-surface-2); }
+.ms-var__user:focus-visible { outline: none; box-shadow: var(--mat-focus-ring); }
+/* a narrow panel: the description goes below */
+@container (max-width: 379px) {
+  .ms-vars__head, .ms-var { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1.1fr) minmax(0, .8fr) 28px; }
+  .ms-vars__head span:nth-child(4) { display: none; }
+  .ms-var__note { grid-column: 1 / -1; grid-row: 2; padding: 0 4px 4px 7px; }
+  .ms-var__more { grid-column: 4; grid-row: 1; }
+  .ms-var__say, .ms-var__users { grid-row: auto; }
+  /* an empty one takes no room until Tab comes to it; it goes late, so that nothing moves away under a click */
+  @media (hover: hover) {
+    .ms-var:not(.is-new) .ms-var__note:has(.ms-cell:placeholder-shown) { height: 0; padding-block: 0; overflow: hidden; transition: height 0s .3s, padding 0s .3s; }
+    .ms-var:not(.is-new) .ms-var__note:has(.ms-cell:focus) { height: 32px; padding-bottom: 4px; transition: none; }
+  }
+}
+
+/* the names and functions that fit while an expression is typed */
+.ms-suggest { position: fixed; z-index: 1200; left: 0; top: 0; max-width: min(420px, calc(100vw - 8px)); padding: 4px; overflow: auto; overscroll-behavior: contain; border: 1px solid var(--mat-border-strong); border-radius: var(--mat-radius); background: var(--mat-surface); box-shadow: var(--mat-shadow-2); }
+.ms-suggest[hidden] { display: none; }
+.ms-suggest__item { display: flex; align-items: center; justify-content: space-between; gap: var(--mat-space-4); min-height: 26px; padding: 0 8px; border-radius: var(--mat-radius-xs); font-size: var(--mat-fs-xs); white-space: nowrap; cursor: pointer; }
+.ms-suggest__item span:first-child { overflow: hidden; text-overflow: ellipsis; }
+.ms-suggest__item:hover { background: var(--mat-surface-2); }
+.ms-suggest__item[aria-selected="true"] { background: var(--mat-accent-soft); }
+.ms-suggest__value { flex: none; color: var(--mat-text-muted); }
+
+/* a configuration of an instance; the buttons stay in the line of a long name */
+.ms-asmlist > li > .ms-asmlist__name { flex-basis: 5rem; }
+.ms-asmlist__name > .ms-asmlist__config { flex: 0 99999 auto; min-width: 2.2rem; overflow: hidden; text-overflow: ellipsis; font-size: var(--mat-fs-xs); }
+.ms-asminsert__studio > .mat-select { width: auto; min-width: 0; max-width: 55%; margin-left: auto; font-weight: 400; }
+.ms-asminsert__studio > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+
+/* the table of the configurations */
+.ms-configs__bar { display: flex; align-items: center; gap: var(--mat-space-2); }
+.ms-configs__bar > :last-child:not(:first-child).mat-btn--ghost { margin-left: auto; }
+.ms-configs__scroll { flex: 0 1 auto; min-height: 90px; margin: 0 calc(-1 * var(--mat-space-3)); overflow: auto; border-block: 1px solid var(--mat-border); }
+.ms-configs { min-width: 100%; border-collapse: separate; border-spacing: 0; font-size: var(--mat-fs-sm); }
+.ms-configs th { font-weight: 500; text-align: start; }
+.ms-configs th, .ms-configs td { padding: 1px 3px; border-bottom: 1px solid color-mix(in srgb, var(--mat-border) 60%, transparent); background: var(--mat-surface); }
+.ms-configs tbody tr:last-child > * { border-bottom: 0; }
+.ms-configs thead th { position: sticky; top: 0; z-index: 2; min-width: 84px; max-width: 150px; vertical-align: bottom; border-bottom: 1px solid var(--mat-border); }
+.ms-configs th:first-child { position: sticky; left: 0; z-index: 1; width: 1%; min-width: 118px; max-width: 170px; padding-left: var(--mat-space-2); border-right: 1px solid var(--mat-border); }
+.ms-configs thead th:first-child { z-index: 3; }
+.ms-configs__corner { padding-bottom: 6px !important; font-size: var(--mat-fs-xs); color: var(--mat-text-muted); }
+.ms-configs__col { display: grid; width: 100%; padding: 4px 6px; border: 0; border-radius: var(--mat-radius-xs); background: none; color: inherit; font: inherit; text-align: start; }
+button.ms-configs__col { cursor: pointer; }
+button.ms-configs__col:hover { background: var(--mat-surface-2); }
+.ms-configs__of { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--mat-fs-xs); color: var(--mat-text-muted); }
+.ms-configs__what { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-height: 1.2; font-size: var(--mat-fs-xs); font-weight: 600; overflow-wrap: anywhere; }
+.ms-configs__col:focus-visible, .ms-configs__row:focus-visible { outline: none; box-shadow: var(--mat-focus-ring); }
+.ms-configs tbody th > div { display: flex; align-items: center; }
+.ms-configs__row { display: flex; flex: 1 1 auto; align-items: center; gap: 6px; min-width: 0; height: 30px; padding: 0 4px; border: 0; border-radius: var(--mat-radius-xs); background: none; color: var(--mat-text); font: inherit; text-align: start; cursor: pointer; }
+.ms-configs__dot { flex: none; width: 12px; height: 12px; border: 1px solid var(--mat-border-strong); border-radius: 50%; background: var(--mat-surface); }
+.ms-configs__row:hover .ms-configs__dot { border-color: var(--mat-accent); }
+.ms-configs__row[aria-pressed="true"] .ms-configs__dot { border: 4px solid var(--mat-accent); }
+.ms-configs__name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ms-configs tr.is-active > * { background: color-mix(in srgb, var(--mat-accent) 9%, var(--mat-surface)); }
+.ms-configs tr.is-active .ms-configs__name { font-weight: 600; }
+.ms-configs tr:hover .ms-tree__btn { opacity: 1; }
+.ms-configs td:has([type="checkbox"]) { padding-left: 10px; }
+.ms-configs__say { margin: 0; min-height: 2.6em; font-size: var(--mat-fs-xs); color: var(--mat-text-muted); overflow-wrap: anywhere; }
+.ms-configs__say.is-error { color: var(--mat-danger-text); }
+
+/* which one is shown: in the list, and over the view while the list is closed */
+.ms-shown { display: flex; align-items: center; gap: var(--mat-space-2); }
+.ms-shown[hidden] { display: none; }
+.ms-shown > .mat-icon { flex: none; width: 16px; height: 16px; color: var(--mat-accent-text); }
+.ms-shown .mat-select { flex: 1 1 auto; min-width: 0; }
+.ms-shown .ms-tree__btn { opacity: 1; }
+.ms-shown--list { padding: 2px var(--mat-space-2) var(--mat-space-2) var(--mat-space-3); }
+.ms-shown--view { display: none; position: absolute; z-index: 5; left: var(--mat-space-2); top: var(--mat-space-2); max-width: min(240px, calc(100% - 180px)); padding: 2px 2px 2px 8px; border: 1px solid var(--mat-border); border-radius: var(--mat-radius); background: var(--mat-surface); box-shadow: var(--mat-shadow-1); }
+.is-side-closed .ms-shown--view:not([hidden]) { display: flex; }
+.is-drawing .ms-shown--view, .is-sketching .ms-shown--view { display: none !important; }
+/* a dialog stands in the same corner */
+@media (min-width: 721px) { .is-side-closed :has(> .ms-dialog:not([hidden])) > .ms-shown--view { display: none; } }
+.ms-shown--view .mat-select { border-color: transparent; background-color: transparent; }
+.ms-tree__varies { flex: none; display: inline-grid; color: var(--mat-accent-text); }
+.ms-tree__varies .mat-icon { width: 12px; height: 12px; }
+
+/* a value of a dialog that is another one per configuration */
+.mat-field:has(> .ms-vary) { position: relative; }
+.ms-vary { position: absolute; right: 0; top: -3px; display: inline-flex; align-items: center; gap: 4px; max-width: 60%; height: 20px; padding: 0 4px; border: 0; border-radius: var(--mat-radius-xs); background: none; color: var(--mat-text-muted); font-size: var(--mat-fs-xs); opacity: 0; cursor: pointer; }
+.ms-vary .mat-icon { flex: none; width: 13px; height: 13px; }
+.ms-vary span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ms-vary:hover { background: var(--mat-surface-2); color: var(--mat-text); }
+.mat-field:hover > .ms-vary, .mat-field:focus-within > .ms-vary, .ms-vary--on { opacity: 1; }
+.ms-vary--on { background: var(--mat-accent-soft); color: var(--mat-accent-text); font-weight: 600; }
+.mat-field.is-configured .mat-input { border-color: var(--mat-accent); }
+.mat-check.is-configured .mat-check__text, .mat-btn.is-configured { color: var(--mat-accent-text); }
+
+/* what differs */
+.ms-choose { display: grid; gap: var(--mat-space-3); margin-top: var(--mat-space-3); }
+.ms-choose__group h3 { display: flex; align-items: center; gap: var(--mat-space-2); margin: 0 0 4px; font-size: var(--mat-fs-sm); font-weight: 600; }
+.ms-choose__group h3 .mat-icon { width: 16px; height: 16px; color: var(--mat-accent-text); }
+.ms-choose__group > div { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 2px var(--mat-space-3); padding-left: 24px; }
+.ms-choose__item { min-height: 28px; font-size: var(--mat-fs-sm); }
+.ms-choose__item[hidden] { display: none; }
+@media (pointer: coarse) {
+  .ms-cell[type="text"], .ms-cell:not([type]) { height: 38px; font-size: 16px; }
+  .ms-cell.mat-mono { font-size: 15px; }
+  .ms-cell[type="checkbox"] { width: 22px; height: 22px; }
+  .ms-var { min-height: 44px; }
+  .ms-configs__row { height: 42px; }
+  .ms-suggest__item { min-height: 40px; font-size: var(--mat-fs-sm); }
+  .ms-vary { opacity: 1; }
+}
+
+/* ---- the list of the features (tree.js): the lines above it, folders, states, dragging ------------------------------- */
+.ms-treehead { display: flex; align-items: center; gap: 2px; padding-inline-end: var(--mat-space-2); }
+.ms-treehead > .ms-side__head { flex: 1 1 auto; min-width: 0; }
+.ms-treehead .ms-tree__btn .mat-icon { width: 15px; height: 15px; }
+.ms-treefind { display: grid; gap: var(--mat-space-1); padding: var(--mat-space-1) var(--mat-space-2); }
+.ms-treefind[hidden], .ms-treefind__chips[hidden], .ms-treeproblem[hidden], .ms-treemany[hidden], .ms-treerelations[hidden] { display: none; }
+.ms-treefind__line { display: flex; align-items: center; gap: var(--mat-space-1); }
+.ms-treefind__line .mat-input { flex: 1 1 auto; min-width: 0; min-height: 32px; padding: 4px 8px; font-size: var(--mat-fs-sm); }
+.ms-treefind input::-webkit-search-cancel-button { display: none; }
+.ms-treefind__count { flex: none; color: var(--mat-text-muted); font-size: var(--mat-fs-xs); font-variant-numeric: tabular-nums; }
+.ms-treefind__chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.ms-treechip {
+  display: inline-flex; align-items: center; gap: 4px; max-width: 100%; min-height: 24px; padding: 0 8px; border: 1px solid var(--mat-border-strong); border-radius: var(--mat-radius-pill);
+  background: transparent; color: var(--mat-text); font: inherit; font-size: var(--mat-fs-xs); cursor: pointer;
+}
+.ms-treechip .mat-icon { flex: none; width: 13px; height: 13px; color: var(--mat-accent-text); }
+.ms-treechip > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ms-treefind__chips .ms-treechip > span { color: var(--mat-text-muted); }
+.ms-treechip:hover { background: var(--mat-surface-3); }
+.ms-treechip:focus-visible { outline: none; box-shadow: var(--mat-focus-ring); }
+.ms-treechip[aria-pressed="true"] { border-color: var(--mat-accent); background: var(--mat-accent-soft-strong); color: var(--mat-accent-text); }
+.ms-treeproblem { padding: 0 var(--mat-space-1) var(--mat-space-1); }
+.ms-treeproblem__btn {
+  display: flex; align-items: center; gap: var(--mat-space-2); width: 100%; min-height: 28px; padding: 2px var(--mat-space-2); border: 0; border-radius: var(--mat-radius-sm);
+  background: var(--mat-danger-bg); color: var(--mat-danger-text); font: inherit; font-size: var(--mat-fs-sm); text-align: start; cursor: pointer;
+}
+.ms-treeproblem__btn > span { flex: 1 1 auto; }
+.ms-treeproblem__btn .mat-icon { flex: none; width: 15px; height: 15px; }
+.ms-treeproblem__btn:focus-visible { outline: none; box-shadow: var(--mat-focus-ring); }
+.ms-treeproblem.is-warn .ms-treeproblem__btn { background: var(--mat-warning-bg); color: var(--mat-warning-text); }
+.ms-treemany { display: flex; align-items: center; gap: var(--mat-space-2); padding: var(--mat-space-1) var(--mat-space-2) var(--mat-space-1) var(--mat-space-3); font-size: var(--mat-fs-sm); }
+.ms-treemany > span { flex: 1 1 auto; }
+.ms-treerelations { display: grid; gap: 6px; margin: 0 var(--mat-space-2) var(--mat-space-2); padding: 6px 4px 8px 8px; border: 1px solid var(--mat-border); border-radius: var(--mat-radius-sm); background: var(--mat-surface-2); font-size: var(--mat-fs-sm); }
+.ms-treerelations__head { display: flex; align-items: center; gap: 6px; font-weight: 600; }
+.ms-treerelations__head > span { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ms-treerelations__head > .mat-icon { flex: none; width: 14px; height: 14px; color: var(--mat-text-muted); }
+.ms-treerelations__row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; max-height: 7.5rem; overflow: hidden auto; padding-inline-start: 8px; border-inline-start: 3px solid var(--mat-info); }
+.ms-treerelations__row.is-usedby { border-color: var(--mat-success); }
+.ms-treerelations__label { flex: 1 0 100%; color: var(--mat-text-muted); font-size: var(--mat-fs-xs); }
+.ms-treerelations__none { color: var(--mat-text-muted); font-size: var(--mat-fs-xs); }
+.ms-treerelations .ms-treechip { background: var(--mat-surface); }
+
+.ms-tree { position: relative; outline: none; }
+.ms-tree__item { flex-wrap: wrap; row-gap: 0; touch-action: pan-y; -webkit-touch-callout: none; }
+.ms-tree__item > .ms-tree__name { flex: 1 1 0; }
+.ms-tree__item.is-inside { margin-inline-start: 18px; }
+.ms-tree__item.is-warn .ms-tree__warn { color: var(--mat-warning-text); }
+.ms-tree__message { flex: 1 0 100%; padding: 0 var(--mat-space-1) 4px 24px; color: var(--mat-danger-text); font-size: var(--mat-fs-xs); font-weight: 400; line-height: 1.35; overflow-wrap: anywhere; }
+.is-warn > .ms-tree__message { color: var(--mat-warning-text); }
+.ms-tree__time { flex: none; display: inline-flex; align-items: center; gap: 3px; color: var(--mat-text-muted); font-size: var(--mat-fs-xs); font-variant-numeric: tabular-nums; }
+.ms-tree__time .mat-icon { width: 12px; height: 12px; }
+.ms-tree__free { flex: none; width: 7px; height: 7px; margin-inline-end: 3px; border-radius: 50%; background: var(--mat-info); }
+.ms-tree__folder { padding-inline-start: 2px; gap: 6px; }
+.ms-tree__folder .ms-tree__name { font-weight: 550; }
+.ms-tree__defaults, .ms-tree__defaults .ms-tree__name { color: var(--mat-text-muted); font-weight: 400; }
+.ms-tree__twist { flex: none; display: inline-grid; place-items: center; width: 18px; height: 24px; margin-inline-end: -4px; color: var(--mat-text-muted); cursor: pointer; }
+.ms-tree__item .ms-tree__twist .mat-icon { width: 13px; height: 13px; transition: transform var(--mat-dur-fast) var(--mat-ease); }
+.ms-tree__item[aria-expanded="true"] > .ms-tree__twist .mat-icon { transform: rotate(90deg); }
+.ms-tree__count { flex: none; min-width: 18px; color: var(--mat-text-muted); font-size: var(--mat-fs-xs); text-align: end; font-variant-numeric: tabular-nums; }
+.ms-tree__none { padding: var(--mat-space-2) var(--mat-space-3); color: var(--mat-text-muted); font-size: var(--mat-fs-sm); }
+.ms-tree__rollback { border-radius: var(--mat-radius-sm); touch-action: pan-y; }
+.ms-tree__rollback.is-inside { margin-inline-start: 18px; }
+.ms-tree__rollback.is-grab { cursor: grab; }
+.ms-tree__rollback:focus-visible { outline: none; box-shadow: var(--mat-focus-ring); }
+.ms-tree__rollback.is-grab:hover .ms-tree__rollback-line, .ms-tree__rollback:focus-visible .ms-tree__rollback-line { background: var(--mat-accent); height: 4px; }
+/* relations: what a feature uses stands above it, what uses it below */
+.ms-tree.is-related .ms-tree__item[data-feature]:not(.is-subject):not(.is-uses):not(.is-usedby) { opacity: .45; }
+.ms-tree__item.is-subject { background: var(--mat-accent-soft-strong); }
+.ms-tree__item.is-uses { box-shadow: inset 3px 0 0 var(--mat-info); background: var(--mat-info-bg); }
+.ms-tree__item.is-usedby { box-shadow: inset 3px 0 0 var(--mat-success); background: var(--mat-success-bg); }
+.ms-tree__item.is-uses > .ms-tree__name::after { content: " ↑"; color: var(--mat-info-text); }
+.ms-tree__item.is-usedby > .ms-tree__name::after { content: " ↓"; color: var(--mat-success-text); }
+.ms-tree__item.is-far { background: none; }
+.ms-tree__item.is-uses:focus-visible, .ms-tree__item.is-usedby:focus-visible { box-shadow: var(--mat-focus-ring); }
+@keyframes ms-found { from { background: var(--mat-accent-soft-strong); outline: 2px solid var(--mat-accent); outline-offset: -2px; } }
+.ms-tree__item.is-found { animation: ms-found 1.1s ease-out; }
+/* dragging: the line where it goes, the rows in the hand, the ones that would break */
+.ms-tree.is-dragging { cursor: grabbing; }
+.ms-tree.is-dragging .ms-tree__item:hover { background: none; }
+.ms-tree__item.is-moving, .ms-tree.is-dragging .ms-tree__item.is-moving:hover { opacity: .5; background: var(--mat-accent-soft-strong); }
+.ms-tree__rollback.is-moving { opacity: .5; }
+.ms-tree__drop { position: absolute; z-index: 2; left: 4px; right: 4px; height: 3px; margin-top: -1.5px; border-radius: 2px; background: var(--mat-accent); pointer-events: none; }
+.ms-tree__drop[hidden] { display: none; }
+.ms-tree__drop.is-inside { left: 24px; }
+.ms-tree__drop::before { content: ""; position: absolute; left: -3px; top: -3px; width: 9px; height: 9px; border-radius: 50%; background: inherit; }
+.ms-tree__drop.is-bad { background: var(--mat-danger); }
+.ms-tree__item.is-needed, .ms-tree.is-dragging .ms-tree__item.is-needed:hover { box-shadow: inset 0 0 0 2px var(--mat-danger); background: var(--mat-danger-bg); }
+.ms-tree__item.is-into, .ms-tree.is-dragging .ms-tree__item.is-into:hover { box-shadow: inset 0 0 0 2px var(--mat-accent); background: var(--mat-accent-soft-strong); }
+.ms-draglabel { position: fixed; z-index: 60; max-width: min(300px, 80vw); padding: 5px 10px; border-radius: var(--mat-radius-sm); background: var(--mat-accent); color: var(--mat-on-accent); box-shadow: var(--mat-shadow-2); font-size: var(--mat-fs-sm); pointer-events: none; }
+.ms-draglabel.is-bad { background: var(--mat-danger); color: var(--mat-on-danger); }
+.ms-draglabel:empty { display: none; }
+.ms-deletelist { display: grid; gap: 4px; max-height: 40vh; margin: var(--mat-space-2) 0 0; padding: 0; overflow: hidden auto; list-style: none; }
+.ms-deletelist li { display: flex; align-items: center; gap: var(--mat-space-2); }
+.ms-deletelist .mat-icon { flex: none; width: 16px; height: 16px; color: var(--mat-accent-text); }
+@media (pointer: coarse) {
+  .ms-treechip { min-height: 36px; padding-inline: 12px; }
+  .ms-treeproblem__btn { min-height: 40px; }
+  .ms-treefind__line .mat-input { min-height: 40px; font-size: 16px; }
+  .ms-tree__rollback { min-height: 28px; }
+  .ms-tree__twist { width: 30px; height: 36px; margin-inline-start: -4px; }
+}
+@media (prefers-reduced-motion: reduce) { .ms-tree__item.is-found { animation-duration: .01s; } }
+
+/* ---- the tabs at the foot (tabs.js): dragging, the list of all of them ------------------------------------------------ */
+.ms-tabsbar__list { position: relative; touch-action: pan-x; }
+.ms-tab { user-select: none; -webkit-touch-callout: none; }
+.ms-tab__btn > span { max-width: 14rem; overflow: hidden; text-overflow: ellipsis; }
+.ms-tab__btn:focus-visible { outline: none; border-radius: var(--mat-radius-sm); box-shadow: inset 0 0 0 2px var(--mat-accent); }
+.ms-tab:not(.is-active) .ms-tab__btn:hover { background: var(--mat-surface-2); border-radius: var(--mat-radius-sm); }
+.ms-tab.is-moving { opacity: .5; }
+.ms-tabsbar__drop { position: absolute; top: 4px; bottom: 4px; width: 3px; margin-left: -1.5px; border-radius: 2px; background: var(--mat-accent); pointer-events: none; }
+.ms-tabsbar__drop[hidden], .ms-tabsbar__all[hidden] { display: none; }
+.ms-tabsbar__all { flex: none; margin: 0; }
+.ms-tabsbar__all .mat-icon { width: 16px; height: 16px; }
+.ms-tabsmenu { max-width: min(340px, 90vw); max-height: min(70vh, 520px); overflow: hidden auto; }
+.ms-tabsmenu .mat-menu__item > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (pointer: coarse) { .ms-tab__btn { min-height: 44px; } .ms-tab__more { width: 40px; height: 40px; } }
+@media (max-width: 720px) {
+  /* no room for the status beside the tabs. What a tool of a sketch or a drawing waits for is said over the view, whole; the rest (how long it took, "click to select") is left out */
+  .ms-tabsbar { position: relative; }
+  .is-drawing .ms-tabsbar { --ms-status-up: 60px; }
+  .ms-tabsbar__status { display: none; }
+  :has(:is([data-sketch-tool], [data-draw-tool]):not([data-sketch-tool="select"], [data-draw-tool="select"])[aria-pressed="true"]) > .ms-tabsbar > .ms-tabsbar__status:not(:empty) {
+    position: absolute; z-index: 5; left: 60px; right: 64px; bottom: calc(100% + var(--ms-status-up, var(--mat-space-2))); display: block; max-width: max-content; margin-inline: auto; padding: 6px var(--mat-space-3); border: 1px solid var(--mat-border); border-radius: var(--mat-radius);
+    background: var(--mat-surface); color: var(--mat-text); box-shadow: var(--mat-shadow-1); font-family: inherit; font-size: var(--mat-fs-sm); white-space: normal; pointer-events: none;
+  }
+}
+
+/* ---- the toolbars on every width (toolbar.js): groups that fold up, all tools over the view, the search at the end ------------------- */
+.ms-tools--sets { --ms-tool-h: 52px; --ms-tool-rows: 1; position: relative; z-index: 7; align-items: flex-start; overflow: visible; }
+.ms-tools--sketch.ms-tools--sets { --ms-tool-rows: 2; }
+.ms-tools--sets > .ms-tool { flex: none; }
+.ms-tools--sets .ms-tools__row .ms-tool:focus-visible { box-shadow: inset 0 0 0 2px var(--mat-accent); }
+.ms-toolset { display: flex; flex: none; gap: inherit; border-radius: var(--mat-radius-sm); }
+/* a hint and "only this part" do not lie on each other */
+.ms-view:has(> .ms-alone:not([hidden])) > .ms-hud { top: calc(var(--mat-space-3) + 38px); }
+@media (max-width: 720px) { .ms-view:has(> .ms-alone:not([hidden])) > .ms-hud { top: auto; } }
+/* the slider of the assembly in the height of the other tools: its name beside the icon, the slider below */
+.ms-tools--sets .ms-tool--range { display: grid; grid-template-columns: auto auto; justify-content: start; align-content: center; gap: 2px var(--mat-space-1); }
+.ms-tools--sets .ms-tool--range > span { justify-self: start; }
+.ms-tools--sets .ms-tool--range input { grid-column: 1 / -1; width: 96px; height: 14px; margin: 0; }
+.ms-toolset .ms-tool__more { min-width: 16px; padding-inline: 0; margin-inline-start: -4px; color: var(--mat-text-muted); }
+.ms-toolset:not(.is-folded) > .ms-tool__more, .ms-toolset.is-folded > .ms-tool:not(.is-top):not(.ms-tool__more) { display: none; }
+.ms-toolset.is-folded:hover { background: var(--mat-surface-2); }
+.ms-menu--tools .mat-menu__item:disabled { opacity: .45; }
+.ms-tools--sets .ms-tools__more, .ms-tools--sets .ms-tools__quick { min-width: 34px; padding-inline: 4px; }
+.ms-tools__quick { display: none; }
+.ms-tools__find {
+  flex: none; align-self: center; display: inline-flex; align-items: center; gap: var(--mat-space-2); min-height: 32px; margin-inline: var(--mat-space-1); padding: 0 6px 0 10px;
+  border: 1px solid var(--mat-border); border-radius: var(--mat-radius-sm); background: var(--mat-surface); color: var(--mat-text-muted); font: inherit; font-size: var(--mat-fs-sm); cursor: pointer;
+}
+.ms-tools__find:hover { border-color: var(--mat-border-strong); color: var(--mat-text); }
+.ms-tools__find:focus-visible { outline: none; box-shadow: var(--mat-focus-ring); }
+.ms-tools__find .mat-icon { width: 16px; height: 16px; }
+.ms-tools__find.is-small { padding-inline: 8px; }
+.ms-tools__find.is-small > span { display: none; }
+.ms-caps { display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; }
+.ms-caps kbd { min-width: 18px; padding: 1px 5px; border: 1px solid var(--mat-border); border-radius: var(--mat-radius-xs); background: var(--mat-surface-2); color: var(--mat-text-muted); font: 500 11px/1.4 var(--mat-font); text-align: center; }
+/* all tools, with their names */
+.ms-tools--sets.is-open { z-index: 12; }
+.ms-tools--sets.is-open .ms-tools__row {
+  position: absolute; inset: 0 0 auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 4px; max-height: min(70vh, 560px); padding: 52px var(--mat-space-2) var(--mat-space-3); overflow: hidden auto;
+  background: inherit; box-shadow: var(--mat-shadow-3); border-bottom: 1px solid var(--mat-border);
+}
+.ms-tools--sets.is-open .ms-toolset { display: contents; }
+.ms-tools--sets.is-open .ms-tools__sep { display: none; }
+.ms-tools--sets.is-open .ms-tools__row .ms-tool:not(.ms-tool__more) { min-width: 0; width: 100%; min-height: 58px; flex: 1 1 auto; justify-content: flex-start; padding: 6px 2px; }
+.ms-tools--sets.is-open .ms-tools__row .ms-tool:not(.ms-tool__more) > span { position: static; display: block; width: auto; height: auto; max-width: 100%; clip: auto; white-space: normal; overflow: hidden; overflow-wrap: anywhere; hyphens: auto; font-size: 11px; line-height: 1.2; text-align: center; }
+.ms-tools--sets.is-open > :not(.ms-tools__row) { position: relative; z-index: 1; }
+.ms-tools--sets.is-open > .ms-tools__more { margin-inline-start: auto; }
+@media (max-width: 720px) {
+  .ms-tools--sets, .ms-tools--sketch.ms-tools--sets { --ms-tool-h: 46px; --ms-tool-rows: 1; padding-inline: 4px; }
+  .ms-tools--sets .ms-tools__find { min-width: 40px; min-height: 44px; margin-inline: 0; justify-content: center; border-color: transparent; background: none; color: var(--mat-text); }
+  .ms-tools__find .mat-icon { width: 20px; height: 20px; }
+}
+@media (pointer: coarse) {
+  .ms-toolset .ms-tool__more { min-width: 28px; }
+  .ms-tools__quick { display: inline-flex; }
+  .ms-tools__find { min-width: 40px; min-height: 40px; justify-content: center; }
+  .ms-tools__find .ms-caps, .ms-find .ms-caps { display: none; }
+}
+
+/* ---- the tip of a tool (tips.js) ------------------------------------------------------------------------------------------------------- */
+.ms-tools [data-tip]::before, .ms-tools [data-tip]::after, .ms-viewtools [data-tip]::before, .ms-viewtools [data-tip]::after { display: none; }
+.ms-tip { position: fixed; left: 0; top: 0; z-index: 70; max-width: 260px; padding: 7px 10px; border: 1px solid var(--mat-border); border-radius: var(--mat-radius-sm); background: var(--mat-surface); color: var(--mat-text); box-shadow: var(--mat-shadow-2); font-size: var(--mat-fs-sm); line-height: 1.35; pointer-events: none; }
+.ms-tip[hidden] { display: none; }
+.ms-tip__head { display: flex; align-items: center; justify-content: space-between; gap: var(--mat-space-3); }
+.ms-tip strong { font-weight: 600; }
+.ms-tip p { margin: 3px 0 0; color: var(--mat-text-muted); }
+
+/* ---- the search for commands (palette.js) --------------------------------------------------------------------------------------------- */
+dialog.ms-find { width: min(720px, calc(100vw - 32px)); max-width: none; height: min(520px, calc(100dvh - 96px)); max-height: none; margin-top: min(12vh, 96px); padding: 0; overflow: hidden; }
+dialog.ms-find[open] { display: flex; flex-direction: column; }
+.ms-find__head { flex: none; display: flex; align-items: center; gap: var(--mat-space-2); padding: 6px 8px 6px 14px; border-bottom: 1px solid var(--mat-border); }
+.ms-find__head > .mat-icon { flex: none; width: 18px; height: 18px; color: var(--mat-text-muted); }
+.ms-find__input { flex: 1 1 auto; min-width: 0; height: 40px; padding: 0; border: 0; outline: none; background: none; color: var(--mat-text); font: inherit; font-size: var(--mat-fs-md); }
+.ms-find__head .ms-find__input:focus { outline: none; box-shadow: none; }
+.ms-find__input::-webkit-search-cancel-button { display: none; }
+.ms-find__body { flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 220px; }
+.ms-find__list { min-height: 0; padding: 6px; overflow: hidden auto; overscroll-behavior: contain; }
+.ms-find__group { margin: 8px 8px 2px; color: var(--mat-text-muted); font-size: var(--mat-fs-xs); font-weight: 600; }
+.ms-find__group:first-child { margin-top: 2px; }
+.ms-find__row { display: flex; align-items: center; gap: 10px; min-height: 34px; padding: 2px 8px; border-radius: var(--mat-radius-sm); cursor: pointer; }
+.ms-find__row > .mat-icon { flex: none; width: 18px; height: 18px; color: var(--mat-text-muted); }
+.ms-find__row[aria-selected="true"] { background: var(--mat-accent-soft); }
+.ms-find__row[aria-selected="true"] > .mat-icon { color: var(--mat-accent-text); }
+.ms-find__name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ms-find__name mark { background: none; color: var(--mat-accent-text); font-weight: 650; }
+.ms-find__of { flex: none; display: inline-flex; align-items: center; gap: 4px; max-width: 40%; color: var(--mat-text-muted); font-size: var(--mat-fs-xs); }
+.ms-find__of .mat-icon { width: 14px; height: 14px; color: var(--mat-accent-text); }
+.ms-find__row .ms-find__more { width: 28px; height: 28px; min-height: 0; margin: 0 -4px 0 -6px; opacity: 0; }
+.ms-find__row[aria-selected="true"] .ms-find__more { opacity: 1; }
+.ms-find__none { margin: 0; padding: var(--mat-space-6) var(--mat-space-3); color: var(--mat-text-muted); text-align: center; }
+.ms-find__help { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: var(--mat-space-4); border-left: 1px solid var(--mat-border); background: var(--mat-surface-2); font-size: var(--mat-fs-sm); overflow: hidden auto; }
+.ms-find__help p { margin: 0; color: var(--mat-text-muted); }
+.ms-find__help strong { font-weight: 600; }
+.ms-find__icon { display: grid; place-items: center; width: 44px; height: 44px; border-radius: var(--mat-radius); background: var(--mat-surface); color: var(--mat-accent-text); }
+.ms-find__icon .mat-icon { width: 26px; height: 26px; }
+.ms-find__help .ms-find__keys { display: flex; align-items: center; gap: 6px; }
+@media (max-width: 720px) {
+  dialog.ms-find { width: 100vw; height: 100dvh; margin: 0; border: 0; border-radius: 0; }
+  .ms-find__body { grid-template-columns: minmax(0, 1fr); }
+  .ms-find__help { display: none; }
+  .ms-find__input { font-size: 16px; }
+  .ms-find__row { min-height: 44px; }
+}
+@media (pointer: coarse) { .ms-find__row .ms-find__more { width: 40px; height: 40px; opacity: 1; } .ms-find__row { min-height: 44px; } }
+
+/* ---- the tools at the pointer (quickbar.js) ------------------------------------------------------------------------------------------- */
+.ms-quick { position: absolute; z-index: 9; display: flex; flex-direction: column; gap: 4px; max-width: min(316px, calc(100% - 16px)); padding: 6px; border: 1px solid var(--mat-border); border-radius: var(--mat-radius); background: var(--mat-surface); box-shadow: var(--mat-shadow-3); }
+.ms-quick[hidden], .ms-quick__row[hidden] { display: none; }
+.ms-quick__row { display: flex; flex-wrap: wrap; gap: 2px; }
+.ms-quick__row--last { padding-top: 4px; border-top: 1px solid var(--mat-border); }
+.ms-quick__tool { display: inline-grid; place-items: center; width: 36px; height: 36px; padding: 0; border: 0; border-radius: var(--mat-radius-sm); background: none; color: var(--mat-text); cursor: pointer; }
+.ms-quick__tool > span { display: none; }
+.ms-quick__tool .mat-icon { width: 21px; height: 21px; }
+.ms-quick__row--last .mat-icon { color: var(--mat-text-muted); }
+.ms-quick__tool:hover, .ms-quick__tool:focus-visible { outline: none; background: var(--mat-accent-soft); color: var(--mat-accent-text); }
+.ms-quick__tool:focus-visible { box-shadow: inset 0 0 0 2px var(--mat-accent); }
+.ms-quick__tool[aria-pressed="true"] { background: var(--mat-accent-soft-strong); color: var(--mat-accent-text); }
+.ms-quick__say { display: flex; align-items: center; justify-content: space-between; gap: var(--mat-space-2); min-height: 20px; padding: 0 4px; color: var(--mat-text-muted); font-size: var(--mat-fs-xs); }
+@media (pointer: coarse) {
+  .ms-quick { max-width: min(420px, calc(100% - 16px)); }
+  .ms-quick__tool { display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: 3px; width: 74px; height: 58px; padding: 6px 2px 2px; }
+  .ms-quick__tool > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; max-width: 100%; overflow: hidden; overflow-wrap: anywhere; hyphens: auto; font-size: 10.5px; line-height: 1.15; text-align: center; }
+  .ms-quick__say { display: none; }
+}
+
+/* ---- views with a name (views.js) ----------------------------------------------------------------------------------------------------- */
+.ms-views__standard { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 2px; }
+.ms-views__std { display: flex; flex-direction: column; align-items: center; gap: 3px; min-width: 0; padding: 6px 2px 5px; border: 0; border-radius: var(--mat-radius-sm); background: none; color: var(--mat-text); font: inherit; font-size: 11px; cursor: pointer; }
+.ms-views__std span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ms-views__std .mat-icon { width: 20px; height: 20px; color: var(--mat-text-muted); }
+.ms-views__std:hover { background: var(--mat-surface-2); }
+.ms-views__std:focus-visible { outline: none; box-shadow: var(--mat-focus-ring); }
+.ms-views__add { width: 100%; justify-content: center; }
+.ms-views__list { display: flex; flex-direction: column; gap: 2px; margin: 0 calc(-1 * var(--mat-space-2)); padding: 0; list-style: none; }
+.ms-views__row { display: flex; align-items: center; gap: var(--mat-space-2); padding: 4px 4px 4px 6px; border-radius: var(--mat-radius-sm); }
+.ms-views__row:hover { background: var(--mat-surface-2); }
+.ms-views__row[aria-current="true"] { background: var(--mat-accent-soft); }
+.ms-views__go { flex: none; padding: 0; border: 0; background: none; cursor: pointer; }
+.ms-views__picture { position: relative; display: grid; place-items: center; width: 88px; height: 56px; overflow: hidden; border: 1px solid var(--mat-border); border-radius: var(--mat-radius-sm); background: var(--mat-surface-2); color: var(--mat-text-faint); }
+.ms-views__row[aria-current="true"] .ms-views__picture { border-color: var(--mat-accent); }
+.ms-views__picture canvas { width: 100%; height: 100%; }
+.ms-views__home { position: absolute; left: 3px; top: 3px; display: grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; background: var(--mat-accent); color: var(--mat-on-accent); }
+.ms-views__home .mat-icon { width: 11px; height: 11px; }
+.ms-views__text { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 3px; }
+.ms-views__text .mat-input { width: 100%; }
+.ms-views__name { max-width: 100%; padding: 1px 4px; border: 0; border-radius: var(--mat-radius-xs); background: none; color: var(--mat-text); font: inherit; font-size: var(--mat-fs-sm); font-weight: 550; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: start; cursor: pointer; }
+.ms-views__name:focus-visible { outline: none; box-shadow: var(--mat-focus-ring); }
+.ms-views__kept { display: flex; gap: 2px; padding-inline-start: 1px; }
+.ms-views__chip { display: inline-grid; place-items: center; width: 26px; height: 22px; padding: 0; border: 0; border-radius: var(--mat-radius-xs); background: none; color: var(--mat-text-faint); }
+button.ms-views__chip { cursor: pointer; }
+button.ms-views__chip:hover { background: var(--mat-surface); color: var(--mat-text); }
+.ms-views__chip[aria-pressed="true"], span.ms-views__chip { color: var(--mat-accent-text); }
+.ms-views__chip:focus-visible { outline: none; box-shadow: var(--mat-focus-ring); }
+.ms-views__chip .mat-icon { width: 15px; height: 15px; }
+.ms-views__none { margin: 0; color: var(--mat-text-muted); font-size: var(--mat-fs-sm); }
+@media (pointer: coarse) { .ms-views__chip { width: 36px; height: 32px; } .ms-views__std { padding-block: 10px; } }
+
+/* ---- the section with several planes (section.js), what is measured (measure.js) -------------------------------------------------------- */
+.ms-section__planes { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.ms-section__line { display: flex; align-items: center; gap: var(--mat-space-1); }
+.ms-section__unit { color: var(--mat-text-muted); font-size: var(--mat-fs-xs); }
+.ms-section .ms-section__line .mat-select { width: 9rem; min-width: 0; }
+.ms-section { overflow: visible; }
+.ms-measure { min-width: 220px; bottom: calc(var(--mat-space-3) + var(--ms-section-h, 0px)); padding: var(--mat-space-2); }
+@media (max-width: 720px) { .ms-measure { bottom: calc(56px + var(--ms-section-h, 0px)); } }
+.ms-measure__head { display: flex; align-items: center; justify-content: space-between; gap: var(--mat-space-3); padding-inline-start: 6px; color: var(--mat-text-muted); font-size: var(--mat-fs-xs); }
+.ms-measure__head .ms-measure__unit { width: auto; min-height: 24px; height: 24px; padding-block: 0; border-color: transparent; background-color: transparent; font-size: var(--mat-fs-xs); }
+.ms-measure__head .ms-measure__unit:hover, .ms-measure__head .ms-measure__unit:focus-visible { border-color: var(--mat-border); }
+.ms-measure__rows { display: flex; flex-direction: column; }
+button.ms-measure__row { position: relative; align-items: baseline; padding: 2px 6px; border: 0; border-radius: var(--mat-radius-xs); background: none; color: var(--mat-text); font: inherit; font-size: var(--mat-fs-sm); text-align: start; cursor: copy; }
+button.ms-measure__row > span:first-child { color: var(--mat-text-muted); }
+button.ms-measure__row > .mat-mono { font-size: var(--mat-fs-sm); font-variant-numeric: tabular-nums; text-align: end; }
+button.ms-measure__row.is-main > .mat-mono { font-weight: 650; }
+button.ms-measure__row:hover, button.ms-measure__row:focus-visible { outline: none; background: var(--mat-surface-2); }
+button.ms-measure__row:focus-visible { box-shadow: var(--mat-focus-ring); }
+button.ms-measure__row.is-done > .mat-mono { color: var(--mat-accent-text); }
+.ms-measure__row > .mat-icon { position: absolute; inset-inline-end: -16px; top: 5px; width: 13px; height: 13px; color: var(--mat-text-faint); opacity: 0; }
+.ms-measure__label { position: absolute; z-index: 4; transform: translate(-50%, -140%); padding: 1px 7px; border-radius: var(--mat-radius-pill); background: #ef4444; color: #fff; font-size: var(--mat-fs-xs); white-space: nowrap; pointer-events: none; }
+.ms-measure__label[hidden] { display: none; }
+@media (max-width: 720px) {
+  /* above the button of the side list; the slider has a line of its own, the plane keeps its name */
+  .ms-section { left: var(--mat-space-2); right: calc(var(--mat-space-2) + 56px); bottom: 56px; display: grid; grid-template-columns: 1fr auto auto; gap: 2px var(--mat-space-1); max-width: none; transform: none; padding: 6px; }
+  .ms-section[hidden] { display: none; }
+  .ms-section__title { padding-inline-start: 4px; }
+  .ms-section__planes { grid-column: 1 / -1; order: 1; }
+  .ms-section__value { width: 4.5rem; }
+  .ms-section__line { flex-wrap: wrap; }
+  .ms-section .ms-section__line .mat-select { flex: 1 1 6rem; }
+  .ms-section__line .ms-section__range { order: 1; flex: 1 1 70%; width: 70%; height: 32px; margin: 0; }
+  .ms-section__line > .mat-btn ~ .mat-btn { order: 2; }
+  /* what is measured says enough: the hint would lie half under it */
+  .ms-view:has(> .ms-measure:not([hidden])) > .ms-hud { display: none; }
+}
+@media (pointer: coarse) { button.ms-measure__row { padding-block: 7px; } .ms-measure__head .ms-measure__unit { height: 36px; } }
+.ms-keys__search { position: sticky; top: calc(-1 * var(--mat-space-4)); z-index: 1; display: flex; align-items: center; gap: var(--mat-space-2); padding-block: 4px var(--mat-space-2); background: var(--mat-surface); }
+.ms-keys__search .mat-icon { flex: none; width: 16px; height: 16px; color: var(--mat-text-muted); }
+.ms-keys__search .mat-input { flex: 1 1 auto; }
+.ms-keys [hidden] { display: none; }
+
+/* ---- dialogs of patterns, lofts and the update of the rules (feature-forms.js, feature-update.js) ---- */
+/* a list beside a number: the number has a line for its value below it, so the two stand at the top */
+.ms-dialog__pair:has(> .mat-field > select) { align-items: start; }
+.ms-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.ms-chips[hidden], .ms-dialog__more[hidden] { display: none; }
+.ms-chip { display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 6px 0 8px; border: 1px solid var(--mat-border); border-radius: 999px; background: var(--mat-surface); color: var(--mat-text); font: inherit; font-size: var(--mat-fs-xs); cursor: pointer; }
+.ms-chip:hover { border-color: var(--mat-accent); }
+.ms-chip:focus-visible { outline: 2px solid var(--mat-accent); outline-offset: 1px; }
+.ms-chip .mat-icon { width: 12px; height: 12px; color: var(--mat-text-muted); }
+.ms-dialog__more { display: flex; flex-direction: column; gap: var(--mat-space-2); }
+.ms-update__same { display: flex; align-items: center; gap: var(--mat-space-2); }
+.ms-update__same .mat-icon { flex: none; width: 18px; height: 18px; color: var(--mat-success); }
+.ms-update__table { max-height: 40vh; overflow: auto; margin-block: var(--mat-space-2); }
+.ms-update__list { margin: var(--mat-space-2) 0; padding-left: var(--mat-space-4); display: flex; flex-direction: column; gap: 4px; }
+@media (pointer: coarse) { .ms-chip { height: 34px; padding-inline: 12px 10px; } }

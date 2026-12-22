@@ -34,9 +34,6 @@ public sealed class IndexModel(AppDbContext db) : AppPageModel
 
     public string Zone => Me.TimeZone;
 
-    /// <summary>The address of this list (for the way back after a drop).</summary>
-    public string Here => Request.Path + Request.QueryString;
-
     public async Task<IActionResult> OnGetAsync()
     {
         var search = ListQuery.Text(Request, "q");

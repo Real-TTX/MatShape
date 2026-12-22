@@ -19,6 +19,9 @@ public sealed class MailService(IConfiguration configuration, ILogger<MailServic
     private readonly MatSmtpSettings _smtp = MatSmtpSettings.From(configuration);
     private readonly Channel<OutgoingMail> _queue = Channel.CreateBounded<OutgoingMail>(new BoundedChannelOptions(200) { FullMode = BoundedChannelFullMode.DropOldest });
 
+    /// <summary>What waits to be sent (for the tests; the worker below empties it).</summary>
+    internal ChannelReader<OutgoingMail> Waiting => _queue.Reader;
+
     /// <summary>Is there a mail server (MatSMTP)?</summary>
     public bool IsConfigured => _smtp.IsConfigured;
 

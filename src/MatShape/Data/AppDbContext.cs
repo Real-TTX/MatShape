@@ -1,6 +1,7 @@
 using MatShape.Services;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Design;
+using Npgsql;
 
 namespace MatShape.Data;
 
@@ -23,6 +24,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, Current
     public DbSet<PartStudio> PartStudios => Set<PartStudio>();
 
     public DbSet<ModelVersion> ModelVersions => Set<ModelVersion>();
+
+    public DbSet<StudioChange> StudioChanges => Set<StudioChange>();
 
     public DbSet<SystemSetting> SystemSettings => Set<SystemSetting>();
 
@@ -119,6 +122,20 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, Current
             e.Property(x => x.Content).HasColumnType("jsonb");
         });
 
+        // the history goes with the tab and with the model; a person who is erased leaves their steps in the models of others without a name
+        b.Entity<StudioChange>(e =>
+        {
+            e.ToTable("StudioChange");
+            e.HasIndex(x => new { x.ModelId, x.SavedDate });
+            e.HasIndex(x => new { x.StudioId, x.Id });
+            e.HasIndex(x => x.UserId);
+            e.HasIndex(x => x.SavedDate);
+            e.HasOne(x => x.Model).WithMany().HasForeignKey(x => x.ModelId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(x => x.Studio).WithMany().HasForeignKey(x => x.StudioId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<User>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.SetNull);
+            e.Property(x => x.Summary).HasColumnType("jsonb");
+        });
+
         b.Entity<SystemSetting>(e =>
         {
             e.ToTable("SystemSetting");
@@ -144,6 +161,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, Current
             e.HasIndex(x => x.StartDate);
             e.HasIndex(x => new { x.UserId, x.StartDate });
             e.HasIndex(x => new { x.AddressHash, x.StartDate });
+            e.HasIndex(x => x.ModelId);
             e.Property(x => x.AddressHash).HasMaxLength(32);
             e.Property(x => x.ProfileName).HasMaxLength(80);
             e.Property(x => x.Model).HasMaxLength(200);
@@ -170,6 +188,23 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, Current
     {
         Stamp();
         return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+    }
+
+    /// <summary>
+    /// Saves a record that may exist only once. False: another request added the same one in this moment (the question before the insert cannot see that, the unique index does); nothing is saved then.
+    /// </summary>
+    public async Task<bool> SaveOnceAsync(CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            await SaveChangesAsync(cancellationToken);
+            return true;
+        }
+        catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
+        {
+            ChangeTracker.Clear();
+            return false;
+        }
     }
 
     /// <summary>Fills the audit columns, and turns the delete of a soft record into UpdateState 0.</summary>

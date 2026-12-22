@@ -50,7 +50,8 @@
             }
             @if (Model.LinkToken is null)
             {
-                <a class="mat-btn mat-btn--ghost mat-btn--icon ms-hide-xs" href="/Models/Versions?id=@Model.ModelId" aria-label="@L["Versions.Title"]" data-tip="@L["Versions.Title"]" data-tip-place="below" data-tip-align="end">@Ui.Icon("history")</a>
+                <a class="mat-btn mat-btn--ghost mat-btn--icon ms-hide-xs" href="/Models/Versions?id=@Model.ModelId" aria-label="@L["Versions.Title"]" data-tip="@L["Versions.Title"]" data-tip-place="below" data-tip-align="end">@Ui.Icon("tag")</a>
+                <a class="mat-btn mat-btn--ghost mat-btn--icon ms-hide-xs" href="/Models/History?id=@Model.ModelId" aria-label="@L["History.Title"]" data-tip="@L["History.Title"]" data-tip-place="below" data-tip-align="end">@Ui.Icon("history")</a>
             }
             @if (Model.IsOwner)
             {
@@ -87,6 +88,7 @@
             <button type="button" class="ms-tool" data-feature="revolve" data-tip="@L["Feature.revolve"] (Shift+W)">@Ui.Icon("revolve")<span>@L["Feature.revolve"]</span></button>
             <button type="button" class="ms-tool" data-feature="sweep" data-tip="@L["Feature.sweep"]">@Ui.Icon("sweep")<span>@L["Feature.sweep"]</span></button>
             <button type="button" class="ms-tool" data-feature="loft" data-tip="@L["Feature.loft"]">@Ui.Icon("loft")<span>@L["Feature.loft"]</span></button>
+            <button type="button" class="ms-tool" data-feature="thicken" data-tip="@L["Feature.thicken"]">@Ui.Icon("thicken")<span>@L["Feature.thicken"]</span></button>
             <span class="ms-tools__sep" aria-hidden="true"></span>
             <button type="button" class="ms-tool" data-feature="fillet" data-tip="@L["Feature.fillet"] (Shift+F)">@Ui.Icon("fillet")<span>@L["Feature.fillet"]</span></button>
             <button type="button" class="ms-tool" data-feature="chamfer" data-tip="@L["Feature.chamfer"]">@Ui.Icon("chamfer")<span>@L["Feature.chamfer"]</span></button>
@@ -95,6 +97,9 @@
             <button type="button" class="ms-tool" data-feature="rib" data-tip="@L["Feature.rib"]">@Ui.Icon("rib")<span>@L["Feature.rib"]</span></button>
             <button type="button" class="ms-tool" data-feature="draft" data-tip="@L["Feature.draft"]">@Ui.Icon("draft")<span>@L["Feature.draft"]</span></button>
             <button type="button" class="ms-tool" data-feature="thread" data-tip="@L["Feature.thread"]">@Ui.Icon("thread")<span>@L["Feature.thread"]</span></button>
+            <button type="button" class="ms-tool" data-feature="moveface" data-tip="@L["Feature.moveface"]">@Ui.Icon("move-face")<span>@L["Feature.moveface"]</span></button>
+            <button type="button" class="ms-tool" data-feature="replaceface" data-tip="@L["Feature.replaceface"]">@Ui.Icon("replace-face")<span>@L["Feature.replaceface"]</span></button>
+            <button type="button" class="ms-tool" data-feature="deleteface" data-tip="@L["Feature.deleteface"]">@Ui.Icon("delete-face")<span>@L["Feature.deleteface"]</span></button>
             <button type="button" class="ms-tool" data-feature="figure" data-tip="@L["Feature.figure"]">@Ui.Icon("figure")<span>@L["Feature.figure"]</span></button>
             <span class="ms-tools__sep" aria-hidden="true"></span>
             <button type="button" class="ms-tool" data-feature="boolean" data-tip="@L["Feature.boolean"]">@Ui.Icon("boolean")<span>@L["Feature.boolean"]</span></button>
@@ -103,10 +108,18 @@
             <button type="button" class="ms-tool" data-feature="mirror" data-tip="@L["Feature.mirror"]">@Ui.Icon("mirror")<span>@L["Feature.mirror"]</span></button>
             <button type="button" class="ms-tool" data-feature="lpattern" data-tip="@L["Feature.lpattern"]">@Ui.Icon("pattern-linear")<span>@L["Feature.lpattern"]</span></button>
             <button type="button" class="ms-tool" data-feature="cpattern" data-tip="@L["Feature.cpattern"]">@Ui.Icon("pattern-circular")<span>@L["Feature.cpattern"]</span></button>
+            <button type="button" class="ms-tool" data-feature="curvepattern" data-tip="@L["Feature.curvepattern"]">@Ui.Icon("pattern-curve")<span>@L["Feature.curvepattern"]</span></button>
+            <button type="button" class="ms-tool" data-feature="fpattern" data-tip="@L["Feature.fpattern"]">@Ui.Icon("pattern-feature")<span>@L["Feature.fpattern"]</span></button>
+            <button type="button" class="ms-tool" data-feature="fmirror" data-tip="@L["Feature.fmirror"]">@Ui.Icon("mirror-feature")<span>@L["Feature.fmirror"]</span></button>
             <button type="button" class="ms-tool" data-feature="deletepart" data-tip="@L["Feature.deletepart"]">@Ui.Icon("delete-part")<span>@L["Feature.deletepart"]</span></button>
             <span class="ms-tools__sep" aria-hidden="true"></span>
             <button type="button" class="ms-tool" data-feature="plane" data-tip="@L["Feature.plane"]">@Ui.Icon("plane")<span>@L["Feature.plane"]</span></button>
+            <button type="button" class="ms-tool" data-feature="axis" data-tip="@L["Feature.axis"]">@Ui.Icon("axis")<span>@L["Feature.axis"]</span></button>
+            <button type="button" class="ms-tool" data-feature="point" data-tip="@L["Feature.point"]">@Ui.Icon("datum-point")<span>@L["Feature.point"]</span></button>
+            <button type="button" class="ms-tool" data-feature="helix" data-tip="@L["Feature.helix"]">@Ui.Icon("helix")<span>@L["Feature.helix"]</span></button>
+            <button type="button" class="ms-tool" data-feature="curve" data-tip="@L["Feature.curve"]">@Ui.Icon("curve")<span>@L["Feature.curve"]</span></button>
             <button type="button" class="ms-tool" data-feature="variable" data-tip="@L["Feature.variable"]">@Ui.Icon("variable")<span>@L["Feature.variable"]</span></button>
+            <button type="button" class="ms-tool" data-feature="derived" data-tip="@L["Feature.derived"]">@Ui.Icon("derived")<span>@L["Feature.derived"]</span></button>
             <button type="button" class="ms-tool" data-action="image" data-tip="@L["Image.Tool"]">@Ui.Icon("image")<span>@L["Image.Short"]</span></button>
             @if (Model.ShowAi3d)
             {
@@ -121,81 +134,17 @@
 
     @* the sketch tools, shown while a sketch is edited *@
     <div class="ms-tools ms-tools--sketch ms-tools--icons" role="toolbar" aria-label="@L["Sketch.Tools"]" data-toolbar="sketch" hidden>
-        <button type="button" class="ms-tool" data-sketch-tool="select" aria-pressed="true" data-tip="@L["Sketch.Select"] (Esc)">@Ui.Icon("cursor")<span>@L["Sketch.Select"]</span></button>
-        <span class="ms-tools__sep" aria-hidden="true"></span>
-        <button type="button" class="ms-tool" data-sketch-tool="line" aria-pressed="false" data-tip="@L["Sketch.Line"] (L)">@Ui.Icon("line")<span>@L["Sketch.Line"]</span></button>
-        <button type="button" class="ms-tool" data-sketch-tool="spline" aria-pressed="false" data-tip="@L["Sketch.Spline.Tip"]">@Ui.Icon("spline")<span>@L["Sketch.Spline"]</span></button>
-        <button type="button" class="ms-tool" data-sketch-tool="rect" aria-pressed="false" data-tip="@L["Sketch.Rect"] (G)">@Ui.Icon("rectangle")<span>@L["Sketch.Rect"]</span></button>
-        <button type="button" class="ms-tool" data-sketch-tool="crect" aria-pressed="false" data-tip="@L["Sketch.CenterRect"]">@Ui.Icon("rectangle-center")<span>@L["Sketch.CenterRect"]</span></button>
-        <button type="button" class="ms-tool" data-sketch-tool="circle" aria-pressed="false" data-tip="@L["Sketch.Circle"] (C)">@Ui.Icon("circle-tool")<span>@L["Sketch.Circle"]</span></button>
-        <button type="button" class="ms-tool" data-sketch-tool="ellipse" aria-pressed="false" data-tip="@L["Sketch.Ellipse.Tip"]">@Ui.Icon("ellipse")<span>@L["Sketch.Ellipse"]</span></button>
-        <button type="button" class="ms-tool" data-sketch-tool="arc" aria-pressed="false" data-tip="@L["Sketch.Arc"] (A)">@Ui.Icon("arc")<span>@L["Sketch.Arc"]</span></button>
-        <button type="button" class="ms-tool" data-sketch-tool="tarc" aria-pressed="false" data-tip="@L["Sketch.TangentArc.Tip"] (T)">@Ui.Icon("tangent-arc")<span>@L["Sketch.TangentArc"]</span></button>
-        <button type="button" class="ms-tool" data-sketch-tool="polygon" aria-pressed="false" data-tip="@L["Sketch.Polygon"]">@Ui.Icon("polygon")<span>@L["Sketch.Polygon"]</span></button>
-        <button type="button" class="ms-tool" data-sketch-tool="slot" aria-pressed="false" data-tip="@L["Sketch.Slot.Tip"]">@Ui.Icon("slot")<span>@L["Sketch.Slot"]</span></button>
-        <button type="button" class="ms-tool" data-sketch-tool="point" aria-pressed="false" data-tip="@L["Sketch.Point"]">@Ui.Icon("point")<span>@L["Sketch.Point"]</span></button>
-        <button type="button" class="ms-tool" data-sketch-tool="text" aria-pressed="false" data-tip="@L["Sketch.Text.Tip"]">@Ui.Icon("text")<span>@L["Sketch.Text"]</span></button>
-        <span class="ms-tools__sep" aria-hidden="true"></span>
-        <button type="button" class="ms-tool" data-sketch-tool="sfillet" aria-pressed="false" data-tip="@L["Sketch.SketchFillet.Tip"]">@Ui.Icon("fillet")<span>@L["Sketch.SketchFillet"]</span></button>
-        <button type="button" class="ms-tool" data-sketch-tool="trim" aria-pressed="false" data-tip="@L["Sketch.Trim.Tip"] (M)">@Ui.Icon("trim")<span>@L["Sketch.Trim"]</span></button>
-        <button type="button" class="ms-tool" data-sketch-tool="offset" aria-pressed="false" data-tip="@L["Sketch.Offset.Tip"] (O)">@Ui.Icon("offset")<span>@L["Sketch.Offset"]</span></button>
-        <button type="button" class="ms-tool" data-sketch-tool="mirror" aria-pressed="false" data-tip="@L["Sketch.Mirror.Tip"]">@Ui.Icon("mirror")<span>@L["Sketch.Mirror"]</span></button>
-        <span class="ms-tools__sep" aria-hidden="true"></span>
-        <button type="button" class="ms-tool" data-sketch-tool="use" aria-pressed="false" data-tip="@L["Sketch.Use.Tip"] (U)">@Ui.Icon("use-edge")<span>@L["Sketch.Use"]</span></button>
-        <button type="button" class="ms-tool" data-sketch-action="slice" data-tip="@L["Sketch.Slice.Tip"]">@Ui.Icon("slice")<span>@L["Sketch.Slice"]</span></button>
-        <button type="button" class="ms-tool" data-sketch-action="outline" data-tip="@L["Sketch.Outline.Tip"]">@Ui.Icon("outline")<span>@L["Sketch.Outline"]</span></button>
-        <button type="button" class="ms-tool" data-sketch-action="image" data-tip="@L["Sketch.Image.Tip"]">@Ui.Icon("image")<span>@L["Sketch.Image"]</span></button>
-        <span class="ms-tools__sep" aria-hidden="true"></span>
-        <button type="button" class="ms-tool" data-sketch-tool="dimension" aria-pressed="false" data-tip="@L["Sketch.Dimension"] (D)">@Ui.Icon("dimension")<span>@L["Sketch.Dimension"]</span></button>
-        <span class="ms-tools__sep" aria-hidden="true"></span>
-        <button type="button" class="ms-tool" data-sketch-constraint="coincident" aria-pressed="false" data-tip="@L["Sketch.Coincident"] (I)">@Ui.Icon("coincident")<span>@L["Sketch.Coincident"]</span></button>
-        <button type="button" class="ms-tool" data-sketch-constraint="horizontal" aria-pressed="false" data-tip="@L["Sketch.Horizontal"] (H)">@Ui.Icon("horizontal")<span>@L["Sketch.Horizontal"]</span></button>
-        <button type="button" class="ms-tool" data-sketch-constraint="vertical" aria-pressed="false" data-tip="@L["Sketch.Vertical"] (V)">@Ui.Icon("vertical")<span>@L["Sketch.Vertical"]</span></button>
-        <button type="button" class="ms-tool" data-sketch-constraint="parallel" aria-pressed="false" data-tip="@L["Sketch.Parallel"]">@Ui.Icon("parallel")<span>@L["Sketch.Parallel"]</span></button>
-        <button type="button" class="ms-tool" data-sketch-constraint="perpendicular" aria-pressed="false" data-tip="@L["Sketch.Perpendicular"]">@Ui.Icon("perpendicular")<span>@L["Sketch.Perpendicular"]</span></button>
-        <button type="button" class="ms-tool" data-sketch-constraint="tangent" aria-pressed="false" data-tip="@L["Sketch.Tangent"]">@Ui.Icon("tangent")<span>@L["Sketch.Tangent"]</span></button>
-        <button type="button" class="ms-tool" data-sketch-constraint="equal" aria-pressed="false" data-tip="@L["Sketch.Equal"]">@Ui.Icon("equal")<span>@L["Sketch.Equal"]</span></button>
-        <button type="button" class="ms-tool" data-sketch-constraint="midpoint" aria-pressed="false" data-tip="@L["Sketch.Midpoint"]">@Ui.Icon("midpoint")<span>@L["Sketch.Midpoint"]</span></button>
-        <button type="button" class="ms-tool" data-sketch-constraint="concentric" aria-pressed="false" data-tip="@L["Sketch.Concentric"]">@Ui.Icon("concentric")<span>@L["Sketch.Concentric"]</span></button>
-        <button type="button" class="ms-tool" data-sketch-constraint="symmetric" aria-pressed="false" data-tip="@L["Sketch.Symmetric.Tip"]">@Ui.Icon("symmetric")<span>@L["Sketch.Symmetric"]</span></button>
-        <button type="button" class="ms-tool" data-sketch-constraint="fix" aria-pressed="false" data-tip="@L["Sketch.Fix"]">@Ui.Icon("fix")<span>@L["Sketch.Fix"]</span></button>
-        <span class="ms-tools__sep" aria-hidden="true"></span>
-        <button type="button" class="ms-tool" data-sketch-action="construction" aria-pressed="false" data-tip="@L["Sketch.Construction"] (Q)">@Ui.Icon("construction")<span>@L["Sketch.Construction"]</span></button>
-        <button type="button" class="ms-tool" data-sketch-action="delete" data-tip="@L["Sketch.DeleteSelected"] (Del)">@Ui.Icon("trash")<span>@L["Sketch.DeleteSelected"]</span></button>
-        <button type="button" class="ms-tool" data-sketch-action="normal" data-tip="@L["Sketch.NormalTo"] (N)">@Ui.Icon("normal-to")<span>@L["Sketch.NormalTo"]</span></button>
+        @* the tools come from sketch-toolbar.js *@
         <span class="ms-tools__grow" aria-hidden="true"></span>
         <button type="button" class="ms-tool ms-tool--accept" data-sketch-action="finish" data-tip="@L["Sketch.Finish"] (Enter)">@Ui.Icon("check")<span>@L["Sketch.Finish"]</span></button>
     </div>
 
-    @* the tools of a drawing tab *@
+    @* the tools of a drawing tab: drawingeditor.js puts them here *@
     <div class="ms-tools ms-tools--drawing" role="toolbar" aria-label="@L["Drawing.Tools"]" data-toolbar="drawing" hidden>
-        <button type="button" class="ms-tool" data-draw-tool="select" aria-pressed="true" data-tip="@L["Drawing.Tool.Select"]">@Ui.Icon("cursor")<span>@L["Drawing.Tool.Select"]</span></button>
-        <span class="ms-tools__sep" aria-hidden="true"></span>
-        <button type="button" class="ms-tool" data-draw-tool="dim" aria-pressed="false" data-tip="@L["Drawing.Tool.Dim"]">@Ui.Icon("dimension")<span>@L["Drawing.Tool.Dim"]</span></button>
-        <button type="button" class="ms-tool" data-draw-tool="dia" aria-pressed="false" data-tip="@L["Drawing.Tool.Dia"]">@Ui.Icon("circle-tool")<span>@L["Drawing.Tool.Dia"]</span></button>
-        <button type="button" class="ms-tool" data-draw-tool="detail" aria-pressed="false" data-tip="@L["Drawing.Tool.Detail"]">@Ui.Icon("search")<span>@L["Drawing.Tool.Detail"]</span></button>
-        <button type="button" class="ms-tool" data-draw-action="delete" data-tip="@L["Drawing.Tool.Delete"] (Del)">@Ui.Icon("trash")<span>@L["Drawing.Tool.Delete"]</span></button>
-        <span class="ms-tools__sep" aria-hidden="true"></span>
-        <button type="button" class="ms-tool" data-draw-action="fit" data-tip="@L["View.Fit"]">@Ui.Icon("zoom-fit")<span>@L["View.Fit"]</span></button>
-        <span class="ms-tools__grow" aria-hidden="true"></span>
-        <button type="button" class="ms-tool" data-draw-action="pdf" data-tip="PDF">@Ui.Icon("download")<span>PDF</span></button>
-        <button type="button" class="ms-tool" data-draw-action="svg" data-tip="SVG">@Ui.Icon("download")<span>SVG</span></button>
-        <button type="button" class="ms-tool" data-draw-action="dxf" data-tip="DXF">@Ui.Icon("download")<span>DXF</span></button>
     </div>
 
-    @* the tools of an assembly tab *@
+    @* the tools of an assembly tab: assembly.js puts them here *@
     <div class="ms-tools ms-tools--assembly" role="toolbar" aria-label="@L["Asm.Tools"]" data-toolbar="assembly" hidden>
-        <button type="button" class="ms-tool" data-asm-action="insert" data-tip="@L["Asm.Insert.Tip"]">@Ui.Icon("plus")<span>@L["Asm.Insert"]</span></button>
-        <span class="ms-tools__sep" aria-hidden="true"></span>
-        <button type="button" class="ms-tool" data-asm-mate="fastened" aria-pressed="false" data-tip="@L["Asm.Mate.Fastened.Tip"]">@Ui.Icon("mate-fastened")<span>@L["Asm.Mate.Fastened"]</span></button>
-        <button type="button" class="ms-tool" data-asm-mate="revolute" aria-pressed="false" data-tip="@L["Asm.Mate.Revolute.Tip"]">@Ui.Icon("mate-revolute")<span>@L["Asm.Mate.Revolute"]</span></button>
-        <button type="button" class="ms-tool" data-asm-mate="slider" aria-pressed="false" data-tip="@L["Asm.Mate.Slider.Tip"]">@Ui.Icon("mate-slider")<span>@L["Asm.Mate.Slider"]</span></button>
-        <button type="button" class="ms-tool" data-asm-mate="cylindrical" aria-pressed="false" data-tip="@L["Asm.Mate.Cylindrical.Tip"]">@Ui.Icon("mate-cylindrical")<span>@L["Asm.Mate.Cylindrical"]</span></button>
-        <button type="button" class="ms-tool" data-asm-mate="planar" aria-pressed="false" data-tip="@L["Asm.Mate.Planar.Tip"]">@Ui.Icon("mate-planar")<span>@L["Asm.Mate.Planar"]</span></button>
-        <span class="ms-tools__sep" aria-hidden="true"></span>
-        <label class="ms-tool ms-tool--range" data-tip="@L["Asm.Explode.Tip"]">@Ui.Icon("assembly")<span>@L["Asm.Explode"]</span><input type="range" min="0" max="100" value="0" data-asm-explode aria-label="@L["Asm.Explode"]"></label>
-        <button type="button" class="ms-tool" data-asm-action="interference" data-tip="@L["Asm.Interference.Tip"]">@Ui.Icon("alert")<span>@L["Asm.Interference"]</span></button>
-        <button type="button" class="ms-tool" data-asm-action="bom" data-tip="@L["Asm.Bom.Tip"]">@Ui.Icon("list")<span>@L["Asm.Bom"]</span></button>
     </div>
 
     <div class="ms-work">
@@ -228,7 +177,7 @@
                 <button type="button" class="ms-vbtn" data-view-set="iso" aria-label="@L["View.Iso"]" data-tip="@L["View.Iso"] (Shift+7)" data-tip-align="end">@Ui.Icon("view-iso")</button>
                 <button type="button" class="ms-vbtn" data-action="fit" aria-label="@L["View.Fit"]" data-tip="@L["View.Fit"] (F)" data-tip-align="end">@Ui.Icon("zoom-fit")</button>
                 <span class="ms-viewtools__sep" aria-hidden="true"></span>
-                <button type="button" class="ms-vbtn" data-action="display" aria-label="@L["View.Display"]" data-tip="@L["View.Display"]" data-tip-align="end">@Ui.Icon("shaded")</button>
+                <button type="button" class="ms-vbtn" data-menu-toggle="ms-display-menu" aria-haspopup="menu" aria-expanded="false" aria-label="@L["View.Display"]" data-tip="@L["View.Display"]" data-tip-align="end">@Ui.Icon("shaded")</button>
                 <button type="button" class="ms-vbtn" data-menu-toggle="ms-theme-menu" aria-haspopup="menu" aria-expanded="false" aria-label="@L["View.Theme"]" data-tip="@L["View.Theme"]" data-tip-align="end">@Ui.Icon("palette")</button>
                 <button type="button" class="ms-vbtn" data-action="planes" aria-pressed="true" aria-label="@L["View.Planes"]" data-tip="@L["View.Planes"] (P)" data-tip-align="end">@Ui.Icon("plane")</button>
                 <button type="button" class="ms-vbtn" data-action="section" aria-pressed="false" aria-label="@L["View.Section"]" data-tip="@L["View.Section"]" data-tip-align="end">@Ui.Icon("section")</button>
@@ -237,15 +186,8 @@
                         aria-label="@L["View.SpaceMouse"]" data-tip="@L["View.SpaceMouse"]" data-tip-align="end">@Ui.Icon("spacemouse")</button>
             </div>
 
-            @* the section view: the parts cut by a plane that can be moved (the cut faces hatched) *@
-            <div class="ms-section" data-section-panel role="group" aria-label="@L["View.Section"]" hidden>
-                <span class="ms-section__title">@Ui.Icon("section")<span>@L["View.Section"]</span></span>
-                <select class="mat-select mat-select--sm mat-input--sm" data-section-plane aria-label="@L["View.Section.Plane"]"></select>
-                <input type="range" class="ms-section__range" data-section-offset min="-100" max="100" step="0.1" value="0" aria-label="@L["View.Section.Offset"]">
-                <input class="mat-input mat-input--sm mat-mono ms-section__value" data-section-value inputmode="decimal" autocomplete="off" aria-label="@L["View.Section.Offset"]">
-                <button type="button" class="mat-btn mat-btn--ghost mat-btn--icon mat-btn--sm" data-section-flip aria-pressed="false" aria-label="@L["View.Section.Flip"]" data-tip="@L["View.Section.Flip"]">@Ui.Icon("flip")</button>
-                <button type="button" class="mat-btn mat-btn--ghost mat-btn--icon mat-btn--sm" data-section-close aria-label="@L["Common.Dialog.Close"]" data-tip="@L["Common.Dialog.Close"]">@Ui.Icon("x")</button>
-            </div>
+            @* the section view: the parts cut by planes that can be moved (filled by section.js) *@
+            <div class="ms-section" data-section-panel role="group" aria-label="@L["View.Section"]" hidden></div>
 
             @* the axes in the corner (drawn by the scripts) *@
             <canvas class="ms-triad" data-triad width="96" height="96" aria-hidden="true"></canvas>
@@ -364,7 +306,7 @@
                 <dl class="ms-keys__list">
                     @foreach (var k in group.Keys)
                     {
-                        <dt>@foreach (var part in k.Keys.Split(" / ")) { <kbd>@part</kbd> }</dt><dd>@L["Keys." + k.Text]</dd>
+                        <dt>@foreach (var part in k.Keys.Split(" / ")) { <kbd>@KeyMap.Label(part)</kbd> }</dt><dd>@L["Keys." + k.Text]</dd>
                     }
                 </dl>
             }
@@ -561,7 +503,7 @@
     </dialog>
 }
 
-@* the technical drawing of the visible parts: views in first-angle projection, a section, dimensions, a title block; PDF, SVG, DXF *@
+@* the technical drawing of the visible parts: views in first or third angle projection, sections, dimensions, a title block; PDF, SVG, DXF *@
 <dialog class="mat-dialog mat-dialog--xl ms-drawdlg" id="ms-drawing" aria-labelledby="ms-drawing-title">
     <div class="mat-dialog__form">
         <div class="mat-dialog__head">@Ui.Icon("drawing")<h2 class="mat-dialog__title" id="ms-drawing-title">@L["Drawing.Title"]</h2>

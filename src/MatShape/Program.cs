@@ -34,6 +34,7 @@ Directory.CreateDirectory(keys);
 builder.Services.AddDataProtection().PersistKeysToFileSystem(new DirectoryInfo(keys)).SetApplicationName("MatShape");
 
 builder.Services.AddMemoryCache();
+builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.Converters.Add(new SentTextConverter()));
 builder.Services.AddAntiforgery(o => o.HeaderName = "RequestVerificationToken");
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddSingleton<Assets>();
@@ -137,13 +138,19 @@ builder.Services.AddRazorPages(options =>
     o.SuppressImplicitRequiredAttributeForNonNullableReferenceTypes = true;
 });
 
-// The sign-in form: 10 attempts a minute per address.
+// The sign-in form: 10 attempts a minute per address. The addresses of the editor without an account (somebody with the link of a model): 240 a minute per address – enough for a whole
+// office behind one address that looks at a model, too few to load the largest models until the memory is full. People with an account are not counted.
 builder.Services.AddRateLimiter(o =>
 {
     o.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
     o.AddPolicy("signin", http => RateLimitPartition.GetFixedWindowLimiter(
         http.Connection.RemoteIpAddress?.ToString() ?? "unknown",
         _ => new FixedWindowRateLimiterOptions { PermitLimit = 10, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
+    o.AddPolicy(ModelEndpoints.RateLimit, http => http.User.Identity?.IsAuthenticated == true
+        ? RateLimitPartition.GetNoLimiter("account")
+        : RateLimitPartition.GetFixedWindowLimiter(
+            http.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            _ => new FixedWindowRateLimiterOptions { PermitLimit = 240, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
 });
 
 builder.Services.Configure<ForwardedHeadersOptions>(o =>
@@ -171,10 +178,20 @@ else
 
 app.UseStatusCodePagesWithReExecute("/Error", "?code={0}");
 app.UseMiddleware<SecurityHeaders>();
+app.UseMiddleware<PrecompressedFiles>();
+var fileTypes = new Microsoft.AspNetCore.StaticFiles.FileExtensionContentTypeProvider { Mappings = { [".br"] = "application/octet-stream" } };
 app.UseStaticFiles(new StaticFileOptions
 {
+    ContentTypeProvider = fileTypes,
     OnPrepareResponse = ctx =>
     {
+        // the compressed file stands for the one that was asked for
+        if (ctx.Context.Items[PrecompressedFiles.OriginalPath] is string original)
+        {
+            ctx.Context.Response.Headers.ContentEncoding = "br";
+            ctx.Context.Response.ContentType = fileTypes.TryGetContentType(original, out var type) ? type : "application/octet-stream";
+        }
+
         // files are versioned with ?v= (asp-append-version): they can be kept for a long time
         if (ctx.Context.Request.Query.ContainsKey("v"))
         {
@@ -189,8 +206,8 @@ app.UseStaticFiles(new StaticFileOptions
 });
 app.UseMiddleware<OldAddresses>();
 app.UseRouting();
-app.UseRateLimiter();
 app.UseAuthentication();
+app.UseRateLimiter();
 app.UseRequestLocalization();
 app.UseAuthorization();
 

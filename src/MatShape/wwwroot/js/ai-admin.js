@@ -1,4 +1,4 @@
-/* MatShape – the page of an AI profile: a template fills the address, "Load models" asks the provider (GET /models through the server; a key typed here goes as a header, never in the
+/* MatShape – the page of an AI profile: a template fills the address, "Load models" asks the provider (GET /models through the server; a key typed here goes in the body, never in the
    address), the list can be narrowed to the free models (OpenRouter says which are free) and by text, a click takes a model. While a ChatGPT sign-in waits for its code, the page asks now and then.
    Texts come from the catalog (Js.Ai.*); nothing is put in as HTML. */
 (function () {
@@ -74,10 +74,13 @@
     if (load) {
       load.addEventListener('click', function () {
         var id = form.getAttribute('data-profile-id') || '';
-        var query = '?provider=' + encodeURIComponent(provider()) + (id ? '&id=' + encodeURIComponent(id) : '') + (url && url.value && provider() === 'OpenAiCompatible' ? '&baseUrl=' + encodeURIComponent(url.value) : '');
         load.disabled = true;
         info.textContent = t('Ai.ModelsAsking');
-        fetch('/live/ai/models' + query, { credentials: 'same-origin', cache: 'no-store', headers: key && key.value ? { 'X-Ai-Key': key.value } : {} })
+        fetch('/live/ai/models', {
+          method: 'POST', credentials: 'same-origin', cache: 'no-store',
+          headers: { 'Content-Type': 'application/json', 'RequestVerificationToken': $('input[name="__RequestVerificationToken"]', form).value },
+          body: JSON.stringify({ provider: provider(), id: id ? Number(id) : null, baseUrl: provider() === 'OpenAiCompatible' && url && url.value ? url.value : null, key: key && key.value ? key.value : null })
+        })
           .then(function (r) { if (!r.ok) { throw new Error('HTTP ' + r.status); } return r.json(); })
           .then(function (data) {
             if (data.error) { info.textContent = data.error; toast(data.error); return; }

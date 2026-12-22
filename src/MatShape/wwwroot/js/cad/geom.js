@@ -26,9 +26,9 @@ export function frameFromNormal(o, n, xHint) {
   const nn = v3.norm(n);
   let x = xHint ? v3.sub(xHint, v3.scale(nn, v3.dot(xHint, nn))) : null;
   if (!x || v3.len(x) < 1e-6) {
-    const up = Math.abs(nn[2]) > 0.9 ? [1, 0, 0] : [0, 0, 1];
-    x = v3.cross(up, nn);
-    if (Math.abs(nn[2]) > 0.9) x = [nn[2] > 0 ? 1 : -1, 0, 0];
+    // level, like the standard planes; on a face that is almost level itself along X, put into the plane
+    const along = [nn[2] > 0 ? 1 : -1, 0, 0];
+    x = Math.abs(nn[2]) > 0.9 ? v3.sub(along, v3.scale(nn, v3.dot(along, nn))) : v3.cross([0, 0, 1], nn);
   }
   x = v3.norm(x);
   const y = v3.norm(v3.cross(nn, x));
@@ -43,9 +43,18 @@ export function offsetFrame(f, d, flip) {
 
 export const toWorld = (f, u, v) => [f.o[0] + f.x[0] * u + f.y[0] * v, f.o[1] + f.x[1] * u + f.y[1] * v, f.o[2] + f.x[2] * u + f.y[2] * v];
 
+/** A direction or its opposite: up, else back, else to the right. For what has two sides that mean the same, like the axis of a round face. */
+export const upwards = d => { const i = Math.abs(d[2]) > 0.5 ? 2 : Math.abs(d[1]) > Math.abs(d[0]) ? 1 : 0; return d[i] < 0 ? v3.scale(d, -1) : d; };
+
 export function toLocal(f, p) {
   const d = v3.sub(p, f.o);
   return [v3.dot(d, f.x), v3.dot(d, f.y)];
+}
+
+/** The matrix that turns the world so that a direction points up: the third number of a place is then how far along it the place is. */
+export function upright(d) {
+  const { x, y, n } = frameFromNormal([0, 0, 0], d);
+  return [x[0], y[0], n[0], 0, x[1], y[1], n[1], 0, x[2], y[2], n[2], 0, 0, 0, 0, 1];
 }
 
 /** The 4x4 matrix (column-major, as Manifold and three.js want it) that puts the local frame into the world. */
@@ -89,11 +98,11 @@ export function mirrorMatrix(o, n) {
 const TAU = Math.PI * 2;
 const STEP = 5 * Math.PI / 180;
 
-export function arcPoints(cx, cy, r, a0, a1) {
+export function arcPoints(cx, cy, r, a0, a1, step = STEP) {
   let sweep = a1 - a0;
   while (sweep <= 0) sweep += TAU;
   while (sweep > TAU) sweep -= TAU;
-  const n = Math.max(2, Math.ceil(sweep / STEP));
+  const n = Math.max(2, Math.ceil(sweep / step));
   const pts = [];
   for (let i = 0; i <= n; i++) {
     const a = a0 + sweep * i / n;
@@ -102,8 +111,8 @@ export function arcPoints(cx, cy, r, a0, a1) {
   return pts;
 }
 
-export function circlePoints(cx, cy, r) {
-  const n = Math.max(24, Math.min(144, Math.ceil(TAU / STEP)));
+function circlePoints(cx, cy, r, step = STEP) {
+  const n = Math.ceil(TAU / step);
   const pts = [];
   for (let i = 0; i < n; i++) {
     const a = TAU * i / n;
@@ -136,137 +145,21 @@ export function ends(e) {
 }
 
 /** The points of an entity as a polyline (for drawing); closed shapes repeat their first point. */
-export function entityPolyline(e) {
+export function entityPolyline(e, step = STEP) {
   switch (e.t) {
     case 'line': return [e.a, e.b];
-    case 'arc': return arcPoints(e.c[0], e.c[1], e.r, e.a0, e.a1);
-    case 'circle': { const p = circlePoints(e.c[0], e.c[1], e.r); return [...p, p[0]]; }
+    case 'arc': return arcPoints(e.c[0], e.c[1], e.r, e.a0, e.a1, step);
+    case 'circle': { const p = circlePoints(e.c[0], e.c[1], e.r, step); return [...p, p[0]]; }
     case 'rect': { const p = rectPoints(e); return [...p, p[0]]; }
     case 'polygon': { const p = polygonPoints(e); return [...p, p[0]]; }
     case 'spline': return splinePoints(e.pts);
-    case 'ellipse': { const p = ellipsePoints(e); return [...p, p[0]]; }
+    case 'ellipse': { const p = ellipsePoints(e, step); return [...p, p[0]]; }
     default: return [];
   }
 }
 
-const key = p => `${Math.round(p[0] * 1e4)},${Math.round(p[1] * 1e4)}`;
+export { sketchLoops } from './regions.js';
 
-/**
- * The closed profiles of a sketch, found like OnShape does: every curve that is not construction geometry is cut where it meets another, loose ends are
- * trimmed away, and every smallest enclosed region becomes a profile – so a line across a rectangle makes two profiles, a line ending at a corner does not
- * spoil the rectangle, and crossing lines enclose what they enclose. Returns [{ key, ids, points }] (points counter-clockwise); key is the sorted ids of the
- * entities of its border, so a choice of profiles survives edits of the sketch (regions with the same border entities get #2, #3 … from left to right).
- */
-export function sketchLoops(entities) {
-  // the curves as polylines, each piece knows its entity
-  const segs = [];
-  for (const e of entities || []) {
-    if (e.cons || e.t === 'point') continue;
-    if (e.t === 'circle' && !(e.r > 0)) continue;
-    const pts = entityPolyline(e);
-    for (let i = 1; i < pts.length; i++) {
-      const a = pts[i - 1], b = pts[i];
-      if (Math.hypot(b[0] - a[0], b[1] - a[1]) > 1e-9) segs.push({ a, b, id: e.id, cuts: [] });
-    }
-  }
-  if (!segs.length) return [];
-
-  // where pieces cross or touch: cut both there (sweep over x, so large traced sketches stay fast)
-  const box = s => [Math.min(s.a[0], s.b[0]), Math.max(s.a[0], s.b[0]), Math.min(s.a[1], s.b[1]), Math.max(s.a[1], s.b[1])];
-  const order = segs.map((s, i) => ({ s, i, bb: box(s) })).sort((p, q) => p.bb[0] - q.bb[0]);
-  const eps = 1e-9;
-  for (let i = 0; i < order.length; i++) {
-    const A = order[i];
-    for (let j = i + 1; j < order.length && order[j].bb[0] <= A.bb[1] + 1e-7; j++) {
-      const B = order[j];
-      if (B.bb[2] > A.bb[3] + 1e-7 || B.bb[3] < A.bb[2] - 1e-7) continue;
-      const p = A.s.a, r = [A.s.b[0] - p[0], A.s.b[1] - p[1]], q = B.s.a, s = [B.s.b[0] - q[0], B.s.b[1] - q[1]];
-      const den = r[0] * s[1] - r[1] * s[0];
-      if (Math.abs(den) < eps * Math.hypot(...r) * Math.hypot(...s)) continue;   // parallel: touching ends join by their points anyway
-      const w = [q[0] - p[0], q[1] - p[1]];
-      const t = (w[0] * s[1] - w[1] * s[0]) / den, u = (w[0] * r[1] - w[1] * r[0]) / den;
-      const tol = 1e-9;
-      if (t < -tol || t > 1 + tol || u < -tol || u > 1 + tol) continue;
-      const x = [p[0] + r[0] * t, p[1] + r[1] * t];
-      if (t > tol && t < 1 - tol) A.s.cuts.push([t, x]);
-      if (u > tol && u < 1 - tol) B.s.cuts.push([u, x]);
-    }
-  }
-
-  // the graph: points merged (to a ten-thousandth of a millimetre), edges between them with the ids of their entities
-  const index = new Map(), coords = [];
-  const vertex = p => { const k = key(p); if (!index.has(k)) { index.set(k, coords.length); coords.push(p); } return index.get(k); };
-  const edges = new Map();
-  for (const s of segs) {
-    const chain = [s.a, ...s.cuts.sort((x, y) => x[0] - y[0]).map(c => c[1]), s.b];
-    for (let i = 1; i < chain.length; i++) {
-      const u = vertex(chain[i - 1]), v = vertex(chain[i]);
-      if (u === v) continue;
-      const k = u < v ? u + ':' + v : v + ':' + u;
-      if (!edges.has(k)) edges.set(k, { u, v, ids: new Set() });
-      edges.get(k).ids.add(s.id);
-    }
-  }
-  // loose ends do not enclose anything: trim them until every point has two or more edges
-  const out = coords.map(() => []);
-  for (const e of edges.values()) { out[e.u].push(e); out[e.v].push(e); }
-  const degree = out.map(l => l.length);
-  const gone = new Set();
-  const queue = degree.map((d, i) => (d === 1 ? i : -1)).filter(i => i >= 0);
-  while (queue.length) {
-    const v = queue.pop();
-    for (const e of out[v]) {
-      if (gone.has(e)) continue;
-      gone.add(e);
-      const w = e.u === v ? e.v : e.u;
-      if (--degree[w] === 1) queue.push(w);
-      degree[v]--;
-    }
-  }
-  // half-edges sorted by angle around each point; a face is walked keeping it on the left: at each point the next edge clockwise from the way back
-  const around = coords.map(() => []);
-  for (const e of edges.values()) {
-    if (gone.has(e)) continue;
-    for (const [from, to] of [[e.u, e.v], [e.v, e.u]]) {
-      around[from].push({ from, to, e, angle: Math.atan2(coords[to][1] - coords[from][1], coords[to][0] - coords[from][0]) });
-    }
-  }
-  around.forEach(list => list.sort((x, y) => x.angle - y.angle));
-  const seen = new Set();
-  const regions = [];
-  for (const list of around) {
-    for (const start of list) {
-      if (seen.has(start)) continue;
-      const cycle = [];
-      let h = start, guard = 0;
-      while (h && !seen.has(h) && guard++ < 1e6) {
-        seen.add(h);
-        cycle.push(h);
-        const at = around[h.to];
-        const back = at.findIndex(x => x.to === h.from && x.e === h.e);
-        h = at[(back - 1 + at.length) % at.length];
-      }
-      if (cycle.length < 3 || h !== start) continue;
-      const points = cycle.map(x => coords[x.from]);
-      if (area2(points) <= 1e-9) continue;              // the outside of a group of regions runs clockwise
-      const ids = [...new Set(cycle.flatMap(x => [...x.e.ids]))];
-      regions.push({ ids, points });
-    }
-  }
-  // keys: the sorted ids of the border; regions with the same border entities are told apart from left to right
-  const byKey = new Map();
-  for (const r of regions) {
-    r.key = [...r.ids].sort().join('+');
-    r.cx = r.points.reduce((s, p) => s + p[0], 0) / r.points.length;
-    if (!byKey.has(r.key)) byKey.set(r.key, []);
-    byKey.get(r.key).push(r);
-  }
-  for (const list of byKey.values()) {
-    if (list.length < 2) continue;
-    list.sort((a, b) => a.cx - b.cx).forEach((r, i) => { if (i) r.key += '#' + (i + 1); });
-  }
-  return regions.map(({ key: k, ids, points }) => ({ key: k, ids, points }));
-}
 /** The signed area of a polygon (counter-clockwise > 0). */
 export function area2(points) {
   let a = 0;
@@ -292,6 +185,16 @@ export function distToSegment(p, a, b) {
   return Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy);
 }
 
+/** Turned about an axis in its plane (through a along d) a profile keeps the side with more of it. Is something missing then? Not when a full turn covers the other side as well (a whole circle
+    makes a ball). */
+export function lostBeyond(points, a, d, full) {
+  const off = q => (q[1] - a[1]) * d[0] - (q[0] - a[0]) * d[1], sum = points.reduce((s, q) => s + off(q), 0), side = sum >= 0 ? 1 : -1, near = 5e-3 * Math.max(...points.map(q => Math.abs(off(q))));
+  return points.some(q => {
+    const h = off(q), m = [q[0] + 2 * h * d[1], q[1] - 2 * h * d[0]];
+    return h * side < -1e-6 && (!full || (!pointInPolygon(m, points) && points.every((p, i) => distToSegment(m, p, points[(i + 1) % points.length]) > near)));
+  });
+}
+
 /** The distance from a point to the drawn line of an entity (2D, in sketch units). */
 export function distToEntity(p, e) {
   if (e.t === 'point') return Math.hypot(p[0] - e.p[0], p[1] - e.p[1]);
@@ -302,24 +205,8 @@ export function distToEntity(p, e) {
   return best;
 }
 
-/** The points a pointer snaps to: ends, centres, midpoints of lines, corners. */
-export function snapPoints(entities) {
-  const out = [];
-  for (const e of entities || []) {
-    if (e.t === 'line') { out.push(e.a, e.b, [(e.a[0] + e.b[0]) / 2, (e.a[1] + e.b[1]) / 2]); }
-    else if (e.t === 'arc') { out.push(...ends(e), e.c); }
-    else if (e.t === 'circle') { out.push(e.c, [e.c[0] + e.r, e.c[1]], [e.c[0] - e.r, e.c[1]], [e.c[0], e.c[1] + e.r], [e.c[0], e.c[1] - e.r]); }
-    else if (e.t === 'rect') { out.push(...rectPoints(e), [(e.a[0] + e.b[0]) / 2, (e.a[1] + e.b[1]) / 2]); }
-    else if (e.t === 'polygon') { out.push(e.c, ...polygonPoints(e)); }
-    else if (e.t === 'point') { out.push(e.p); }
-    else if (e.t === 'spline') { out.push(e.pts[0], e.pts[e.pts.length - 1]); }
-    else if (e.t === 'ellipse') { out.push(e.c); }
-  }
-  return out;
-}
-
 /** The circle through three points (for the three-point arc), or null when they are on one line. */
-export function circleThrough(a, b, c) {
+function circleThrough(a, b, c) {
   const d = 2 * (a[0] * (b[1] - c[1]) + b[0] * (c[1] - a[1]) + c[0] * (a[1] - b[1]));
   if (Math.abs(d) < 1e-12) return null;
   const a2 = a[0] * a[0] + a[1] * a[1], b2 = b[0] * b[0] + b[1] * b[1], c2 = c[0] * c[0] + c[1] * c[1];
@@ -456,8 +343,8 @@ export function splinePoints(pts) {
 }
 
 /** The points of an ellipse (centre, half axes rx along its direction rot (radians) and ry across it). */
-export function ellipsePoints(e) {
-  const n = 72, c = Math.cos(e.rot || 0), s = Math.sin(e.rot || 0), out = [];
+function ellipsePoints(e, step = STEP) {
+  const n = Math.ceil(TAU / step), c = Math.cos(e.rot || 0), s = Math.sin(e.rot || 0), out = [];
   for (let i = 0; i < n; i++) {
     const t = i / n * TAU, x = e.rx * Math.cos(t), y = e.ry * Math.sin(t);
     out.push([e.c[0] + x * c - y * s, e.c[1] + x * s + y * c]);

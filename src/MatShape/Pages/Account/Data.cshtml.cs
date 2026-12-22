@@ -19,8 +19,12 @@ public sealed class DataModel(AppDbContext db, AccountDataService data, Password
     /// <summary>The export: a file to keep or to take to another app.</summary>
     public async Task<IActionResult> OnGetExportAsync()
     {
-        var json = await data.ExportAsync(UserId, HttpContext.RequestAborted);
-        return File(json, "application/json", $"matshape-{Dates.Iso(Today)}.json");
+        // written straight to the answer: the file can be larger than what the server should hold in memory
+        Response.ContentType = "application/json";
+        Response.Headers.CacheControl = "no-store";
+        Response.Headers.ContentDisposition = $"attachment; filename=matshape-{Dates.Iso(Today)}.json";
+        await data.ExportAsync(UserId, Response.Body, HttpContext.RequestAborted);
+        return new EmptyResult();
     }
 
     public async Task<IActionResult> OnPostDeleteAsync()

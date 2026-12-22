@@ -48,6 +48,7 @@ public sealed class MembersModel(AppDbContext db, MailService mail, InstanceServ
             return Page();
         }
 
+        await LoadAsync();
         await TellAsync(added.Value!);
         Flash(Text.T("Members.Added", added.Value!.Name));
         return LocalRedirect($"/Models/Members?id={Id}");

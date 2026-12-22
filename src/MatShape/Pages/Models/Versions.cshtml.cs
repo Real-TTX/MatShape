@@ -6,12 +6,26 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace MatShape.Pages.Models;
 
-/// <summary>The versions of a model: everybody who sees the model sees them and can open them read-only; editors make, rename and restore them.</summary>
+/// <summary>
+/// The versions of a model: everybody the model is shared with sees them, can open them read-only and compare two of them (<c>?a=</c> the older, <c>?b=</c> the newer, empty = the model as it
+/// is now); editors make, rename and restore them.
+/// </summary>
 public sealed class VersionsModel(AppDbContext db) : AppPageModel
 {
     private const int PageSize = 25;
 
     [BindProperty(SupportsGet = true)] public long Id { get; set; }
+
+    /// <summary>The version a comparison starts from; without it nothing is compared.</summary>
+    [BindProperty(SupportsGet = true)] public long? A { get; set; }
+
+    /// <summary>The version it is compared with; empty = the model as it is now.</summary>
+    [BindProperty(SupportsGet = true)] public long? B { get; set; }
+
+    public VersionDiff? Diff { get; private set; }
+
+    /// <summary>All versions for the two fields of the comparison, newest first.</summary>
+    public IReadOnlyList<VersionRow> Choices { get; private set; } = [];
 
     public string ModelName { get; private set; } = string.Empty;
 
@@ -29,7 +43,7 @@ public sealed class VersionsModel(AppDbContext db) : AppPageModel
 
     public async Task<IActionResult> OnGetAsync()
     {
-        if (await ModelAccess.FindAsync(db, Actor.Of(UserId), Id) is not { } access)
+        if (await ModelAccess.InsideAsync(db, Actor.Of(UserId), Id) is not { } access)
         {
             return NotFound();
         }
@@ -63,6 +77,12 @@ public sealed class VersionsModel(AppDbContext db) : AppPageModel
             NounOne = Text.T("Versions.One"),
         };
         Pager = new PagerModel { Page = page, PageSize = PageSize, Total = Listing.Matching, Url = Toolbar.UrlWithPage };
+        if (A is { } from)
+        {
+            Diff = await VersionService.CompareAsync(db, Actor.Of(UserId), Id, from, B);
+            Choices = (await VersionService.ListAsync(db, Actor.Of(UserId), Id, new VersionQuery(null, "created", true), 1, VersionService.MaxVersions))?.Rows ?? [];
+        }
+
         return Page();
     }
 

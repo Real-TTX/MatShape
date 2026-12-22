@@ -5,6 +5,7 @@
    No DOM here: the editor (meshdialog.js) and the tests in Node use it alike. */
 
 import { packArray, readStl } from './step.js';
+import { cut } from './util.js';
 
 // ---- reading ----------------------------------------------------------------------------------------------------------------
 
@@ -418,6 +419,6 @@ export function meshFeature({ id, name, file, positions, indices, rebuilt = fals
     p = Float32Array.from(positions);
     for (let i = 0; i < p.length; i += 3) { p[i] += dx; p[i + 1] += dy; }
   }
-  const label = String(name || 'Mesh').slice(0, 120);
+  const label = cut(String(name || 'Mesh'), 120);
   return { id, type: 'import', name: label, params: { file, bodies: [{ name: label, p: packArray(p), i: packArray(indices), f: packArray(faces), kept: true }] } };
 }

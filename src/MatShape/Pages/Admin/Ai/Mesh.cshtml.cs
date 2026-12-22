@@ -44,31 +44,45 @@ public sealed class MeshModel(AppDbContext db) : AppPageModel
 
     public async Task<IActionResult> OnPostAsync()
     {
+        var (keyDropped, problem) = await SaveFormAsync();
+        if (problem is not null)
+        {
+            return problem;
+        }
+
+        Flash(Text.T(keyDropped ? "Ai.KeyDropped" : "Common.Saved"));
+        return LocalRedirect("/Admin/Ai/Mesh");
+    }
+
+    /// <summary>Saves what is typed, also before the connection is tested: the test is about what stands on the page.</summary>
+    private async Task<(bool KeyDropped, IActionResult? Problem)> SaveFormAsync()
+    {
         var input = new MeshSettings { Enabled = Enabled, BaseUrl = BaseUrl, Model = Model, Polycount = Polycount, UserDaily = UserDaily, Monthly = Monthly };
+        var hadKey = !RemoveKey && MeshService.HasKey(HttpContext.RequestServices);
         var (denied, errors) = await MeshService.SaveAsync(Context, input, ApiKey, RemoveKey);
         if (denied)
         {
-            return Forbid();
+            return (false, Forbid());
         }
 
         if (errors.Count > 0)
         {
             errors.ForEach(e => ModelState.AddModelError(e.Field, e.Message));
             await LoadAsync(fillForm: false);
-            return Page();
+            return (false, Page());
         }
 
-        Flash(Text.T("Common.Saved"));
-        return LocalRedirect("/Admin/Ai/Mesh");
+        return (hadKey && !MeshService.HasKey(HttpContext.RequestServices), null);
     }
 
     public async Task<IActionResult> OnPostTestAsync()
     {
-        if (!await LoadAsync(fillForm: true))
+        if ((await SaveFormAsync()).Problem is { } problem)
         {
-            return Forbid();
+            return problem;
         }
 
+        await LoadAsync(fillForm: true);
         var test = await MeshService.TestAsync(Context);
         TestResult = test?.Text;
         TestOk = test?.Ok == true;

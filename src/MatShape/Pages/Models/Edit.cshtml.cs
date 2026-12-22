@@ -21,6 +21,9 @@ public sealed class EditModel(AppDbContext db) : AppPageModel
 
     [BindProperty] public string Units { get; set; } = ModelUnits.Default;
 
+    /// <summary>The unit the person was told about (another one changes the size of the parts) and sent again: then it is wanted.</summary>
+    [BindProperty] public string UnitsConfirmed { get; set; } = string.Empty;
+
     public bool IsNew => Id is null;
 
     public string BackUrl => IsNew && Folder is { } f ? $"/Models?folder={f}" : "/Models";
@@ -50,6 +53,14 @@ public sealed class EditModel(AppDbContext db) : AppPageModel
     {
         if (Id is { } id)
         {
+            if (Units != UnitsConfirmed && await ModelService.UnitsResizeAsync(db, UserId, id, Units))
+            {
+                var now = (await ModelAccess.FindAsync(db, Actor.Of(UserId), id))!.Model.Units;
+                UnitsConfirmed = Units;
+                ModelState.AddModelError(nameof(Units), Text.T("Models.Units.Resize", now, Units));
+                return Page();
+            }
+
             var saved = await ModelService.UpdateAsync(db, UserId, id, Name, Description, Units);
             if (saved.NotAllowed)
             {
@@ -84,7 +95,7 @@ public sealed class EditModel(AppDbContext db) : AppPageModel
             return NotFound();
         }
 
-        Flash(Text.T("Common.DeletedNamed", Name));
+        Flash(Text.T("Trash.Moved", Name));
         return LocalRedirect("/Models");
     }
 }

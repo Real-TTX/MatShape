@@ -121,8 +121,49 @@ public sealed class ModelTests
         var order = (await StudioService.OpenAsync(t.Db, Actor.Of(ada.Id), model.Id))!.Studios.Select(s => s.Name).ToList();
         Assert.Equal("Housing", order[0]);
 
+        // over the ends goes nothing, in the middle two change places
+        var third = (await StudioService.AddAsync(t.Db, ada.Id, model.Id, "Lid")).Value!;
+        Assert.True(await StudioService.MoveAsync(t.Db, ada.Id, third.Id, 1));
+        Assert.True(await StudioService.MoveAsync(t.Db, ada.Id, second.Value.Id, 1));
+        var places = (await StudioService.OpenAsync(t.Db, Actor.Of(ada.Id), model.Id))!.Studios;
+        Assert.Equal([(first.Id, 0), (second.Value.Id, 1), (third.Id, 2)], places.Select(s => (s.Id, s.Position)));
+        Assert.True((await StudioService.DeleteAsync(t.Db, ada.Id, third.Id)).Ok);
+
         Assert.True((await StudioService.DeleteAsync(t.Db, ada.Id, first.Id)).Ok);
         Assert.False((await StudioService.DeleteAsync(t.Db, ada.Id, second.Value.Id)).Ok);
+    }
+
+    /// <summary>The database writes the JSON a little longer than the browser: a Part Studio that could be saved can be copied too.</summary>
+    [DbFact]
+    public async Task A_Part_Studio_as_large_as_can_be_has_a_copy()
+    {
+        await using var t = await TestDatabase.CreateAsync();
+        var ada = await t.AddUserAsync("Ada");
+        var model = (await ModelService.CreateAsync(t.Db, ada.Id, "Gearbox", null, null)).Value!;
+        var first = (await StudioService.OpenAsync(t.Db, Actor.Of(ada.Id), model.Id))!.Studios[0];
+        const string start = "{\"features\":[{\"id\":\"i\",\"type\":\"import\",\"params\":{\"bodies\":[{\"p\":\"", end = "\"}]}}]}";
+        var content = start + new string('A', StudioContent.MaxBytes - start.Length - end.Length) + end;
+        Assert.Equal(SaveStatus.Saved, (await StudioService.SaveAsync(t.Db, ada.Id, first.Id, first.Revision, content)).Status);
+        var copy = await StudioService.DuplicateAsync(t.Db, ada.Id, first.Id, "copy");
+        Assert.True(copy.Ok, copy.Error);
+        Assert.Equal([first.Name, first.Name + " (copy)"], (await StudioService.OpenAsync(t.Db, Actor.Of(ada.Id), model.Id))!.Studios.Select(s => s.Name));
+    }
+
+    /// <summary>A name that is cut to its length never ends with half a character: the database would refuse it.</summary>
+    [DbFact]
+    public async Task Long_names_are_cut_between_characters()
+    {
+        await using var t = await TestDatabase.CreateAsync();
+        var ada = await t.AddUserAsync("Ada");
+        const string emoji = "\U0001F600";
+        string Long(int max) => new string('x', max - 1) + emoji;
+        var model = (await ModelService.CreateAsync(t.Db, ada.Id, "Plate", null, null)).Value!;
+        var studio = (await StudioService.OpenAsync(t.Db, Actor.Of(ada.Id), model.Id))!.Studios[0];
+        Assert.Equal(new string('x', StudioService.NameMax - 1), (await StudioService.RenameAsync(t.Db, ada.Id, studio.Id, Long(StudioService.NameMax))).Value!.Name);
+        var tab = (await StudioService.AddAsync(t.Db, ada.Id, model.Id, Long(StudioService.NameMax - 2))).Value!;
+        Assert.DoesNotContain('\uFFFD', (await StudioService.DuplicateAsync(t.Db, ada.Id, tab.Id, "copy")).Value!.Name);
+        var plate = (await ModelService.CreateAsync(t.Db, ada.Id, new string('x', ModelService.NameMax - 3), null, null)).Value!;
+        Assert.Equal(new string('x', ModelService.NameMax - 3) + " (", (await ModelService.DuplicateAsync(t.Db, ada.Id, plate.Id, emoji)).Value!.Name);
     }
 
     [DbFact]

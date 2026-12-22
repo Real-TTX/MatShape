@@ -62,11 +62,25 @@ public sealed class EditModel(AppDbContext db) : AppPageModel
 
     public async Task<IActionResult> OnPostAsync()
     {
+        var (id, keyDropped, problem) = await SaveFormAsync();
+        if (problem is not null)
+        {
+            return problem;
+        }
+
+        Flash(Text.T(keyDropped ? "Ai.KeyDropped" : "Common.Saved"));
+        return LocalRedirect($"/Admin/Ai/Profiles/Edit?id={id}");
+    }
+
+    /// <summary>Saves what is typed: also before the profile is tested or made active, or these would mean another profile than the one on the page and drop what was typed.</summary>
+    private async Task<(long Id, bool KeyDropped, IActionResult? Problem)> SaveFormAsync()
+    {
         var provider = Enum.TryParse<AiProvider>(Provider, out var p) ? p : AiProvider.OpenAiCompatible;
+        var hadKey = provider == AiProvider.OpenAiCompatible && !RemoveKey && Id is { } before && await AiAdmin.ProfileAsync(Context, before) is { HasSecret: true };
         var (saved, errors, denied) = await AiAdmin.SaveAsync(Context, Id, new AiProfileInput(Name, provider, Preset, BaseUrl, Model, ApiKey, RemoveKey, Note));
         if (denied)
         {
-            return NotFound();
+            return (0, false, NotFound());
         }
 
         if (saved is null)
@@ -77,20 +91,26 @@ public sealed class EditModel(AppDbContext db) : AppPageModel
                 await LoadAsync(fillForm: false);
             }
 
-            return Page();
+            return (0, false, Page());
         }
 
-        Flash(Text.T("Common.Saved"));
-        return LocalRedirect($"/Admin/Ai/Profiles/Edit?id={saved.Id}");
+        // the stored key does not follow to another server: say so, or the profile only stops working
+        return (saved.Id, hadKey && !AiAdmin.HasSecret(Context, saved), null);
     }
 
     public async Task<IActionResult> OnPostTestAsync()
     {
-        if (Id is not { } id || !await LoadAsync(fillForm: true))
+        if (Id is not { } id)
         {
             return NotFound();
         }
 
+        if ((await SaveFormAsync()).Problem is { } problem)
+        {
+            return problem;
+        }
+
+        await LoadAsync(fillForm: true);
         var test = await AiService.TestAsync(Context, id, HttpContext.Connection.RemoteIpAddress?.ToString());
         TestResult = test?.Text;
         TestOk = test?.Ok == true;
@@ -99,7 +119,17 @@ public sealed class EditModel(AppDbContext db) : AppPageModel
 
     public async Task<IActionResult> OnPostActivateAsync()
     {
-        if (Id is not { } id || !await AiAdmin.ActivateAsync(Context, id))
+        if (Id is not { } id)
+        {
+            return NotFound();
+        }
+
+        if ((await SaveFormAsync()).Problem is { } problem)
+        {
+            return problem;
+        }
+
+        if (!await AiAdmin.ActivateAsync(Context, id))
         {
             return NotFound();
         }

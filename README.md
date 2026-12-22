@@ -355,7 +355,7 @@ A new version may change the database, and an older one cannot work with it any 
 To go back, restore that copy and start the older version by its number (`ghcr.io/real-ttx/matshape:<version>`).
 
 For the internet: change the database password and put a TLS proxy (Caddy, Traefik) in front that sets
-`X-Forwarded-Proto` / `X-Forwarded-Host`. It must let requests of 13 MB through (nginx: `client_max_body_size 13m`; Caddy and Traefik need nothing).
+`X-Forwarded-Proto` / `X-Forwarded-Host`. It must let requests of 30 MB through (nginx: `client_max_body_size 30m`; Caddy and Traefik need nothing).
 
 ### 2. From source
 

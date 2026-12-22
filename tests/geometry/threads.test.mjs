@@ -39,12 +39,11 @@ test('cut into the body it takes away what a 60° groove takes', () => {
 });
 
 test('a long modelled thread does not take long', () => {
-  const start = performance.now();
   run([...rod(5, 20), thread({ cosmetic: false })]);
-  const from = performance.now(), short = from - start, r = run([...rod(10, 60), thread({ cosmetic: false })]), took = performance.now() - from;
+  const from = performance.now(), r = run([...rod(10, 60), thread({ cosmetic: false })]), took = performance.now() - from;
   assert.deepEqual(r.status, {});
-  // 40 turns; it took 4.4 s when the whole coil was cut at once (measured by the short one too: a build machine is slower)
-  assert.ok(took < Math.max(2500, 6 * short), `${Math.round(took)} ms, the short one ${Math.round(short)} ms`);
+  // 40 turns, 0.6 s on a fast computer; it took 4.4 s there when the whole coil was cut at once. The limit leaves a slower build machine room and still finds that.
+  assert.ok(took < 4000, `${Math.round(took)} ms`);
 });
 
 test('a thread of a model of before keeps its pointed groove', () => {

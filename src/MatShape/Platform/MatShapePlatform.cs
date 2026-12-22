@@ -7,7 +7,7 @@ namespace MatShape.Platform;
 /// <summary>
 /// MatShape as an app of the platform contract (MatDesign docs/PLATFORM.md, contract 2) on the shared package MatPlatform (the folder <c>MatPlatform/</c>, a copy):
 /// how a consumer such as Mattiverse shows MatShape (<see cref="Describe"/>: tiles, the few settings, buttons), what it consumes (the sign-in of MatIdentity and the
-/// mail of MatSMTP, both optional), what it adds to a shell (the launcher MatShape with its document views, two widgets for administrators), its values and what its
+/// mail of MatSMTP, both optional), what it adds to a shell (the launcher MatShape with its model views, two widgets for administrators), its values and what its
 /// buttons do. The settings are the two of the admin page System (registration, public address), kept in the same place (<see cref="InstanceService"/>).
 /// The values come from the services (no DbContext here: this is the web layer).
 /// </summary>
@@ -31,20 +31,20 @@ public sealed class MatShapePlatform(InstanceService instance, MatPlatformSettin
     {
         var T = o.T;
 
-        o.App(AppId, "MatShape", T("3D-CAD im Browser: parametrische Teile modellieren", "3D CAD in the browser: model parametric parts"), AppInfo.Version, "/img/logo/matshape-mark.svg", Accent, "/Documents");
+        o.App(AppId, "MatShape", T("3D-CAD im Browser: parametrische Teile modellieren", "3D CAD in the browser: model parametric parts"), AppInfo.Version, "/img/logo/matshape-mark.svg", Accent, "/Models");
 
-        // What MatShape uses from other apps: the sign-in through MatIdentity and the mail through MatSMTP (the mail when a document is shared), each set by its variables.
+        // What MatShape uses from other apps: the sign-in through MatIdentity and the mail through MatSMTP (the mail when a model is shared), each set by its variables.
         o.Consumes(MatCapabilities.IdentityOidc, optional: true);
         o.Consumes(MatCapabilities.MailSmtp, optional: true);
 
-        // What MatShape adds to the home screen of a shell (Mattiverse): its icon with a new document and the lists of its menu, and two widgets for administrators.
-        o.Launcher("documents", "MatShape", "/img/logo/matshape-mark.svg", "/Documents");
-        o.QuickAction("documents", T("Neues Dokument", "New document"), "plus", url: "/Documents/Edit");
-        o.QuickAction("documents", T("Alle Dokumente", "All documents"), "box", url: "/Documents");
-        o.QuickAction("documents", T("Mit mir geteilt", "Shared with me"), "users", url: "/Documents?scope=shared");
-        o.Widget(new MatWidget("documents", T("Dokumente", "Documents"), MatWidgetKinds.Tiles, "medium")
+        // What MatShape adds to the home screen of a shell (Mattiverse): its icon with a new model and the lists of its menu, and two widgets for administrators.
+        o.Launcher("models", "MatShape", "/img/logo/matshape-mark.svg", "/Models");
+        o.QuickAction("models", T("Neues Modell", "New model"), "plus", url: "/Models/Edit");
+        o.QuickAction("models", T("Alle Modelle", "All models"), "box", url: "/Models");
+        o.QuickAction("models", T("Mit mir geteilt", "Shared with me"), "users", url: "/Models?scope=shared");
+        o.Widget(new MatWidget("models", T("Modelle", "Models"), MatWidgetKinds.Tiles, "medium")
         {
-            Items = ["documents", "sharedDocuments", "linkedDocuments", "changedLast7Days"],
+            Items = ["models", "sharedModels", "linkedModels", "changedLast7Days"],
             Icon = "box",
             Url = "/Admin/System",
             Audience = MatAudience.Admin,
@@ -58,20 +58,20 @@ public sealed class MatShapePlatform(InstanceService instance, MatPlatformSettin
         });
 
         o.Page("overview", T("Übersicht", "Overview"), "dashboard",
-            MatSection.Tiles("users", "documents", "sharedDocuments", "linkedDocuments", "studios", "versions", "changedLast7Days", "registration", "lastActivity"),
+            MatSection.Tiles("users", "models", "sharedModels", "linkedModels", "studios", "versions", "changedLast7Days", "registration", "lastActivity"),
             MatSection.Actions("openApp", "openUsers", "openConnections", "openSystem", "cleanUp"));
         o.Page("settings", T("Einstellungen", "Settings"), "settings",
             MatSection.Form(T("Allgemein", "General"), "registrationOpen", "publicUrl"));
 
         o.Tile("users", T("Aktive Benutzer", "Active users"), icon: "users");
-        o.Tile("documents", T("Dokumente", "Documents"), icon: "box");
-        o.Tile("sharedDocuments", T("Geteilte Dokumente", "Shared documents"), icon: "users");
-        o.Tile("linkedDocuments", T("Dokumente mit Link", "Documents with a link"), icon: "link");
+        o.Tile("models", T("Modelle", "Models"), icon: "box");
+        o.Tile("sharedModels", T("Geteilte Modelle", "Shared models"), icon: "users");
+        o.Tile("linkedModels", T("Modelle mit Link", "Models with a link"), icon: "link");
         o.Tile("studios", T("Part Studios", "Part Studios"), icon: "layers");
         o.Tile("versions", T("Versionen", "Versions"), icon: "git");
         o.Tile("changedLast7Days", T("Geändert in 7 Tagen", "Changed in 7 days"), icon: "activity");
         o.Tile("registration", T("Registrierung", "Sign-up"), "status", icon: "user");
-        o.Tile("lastActivity", T("Letzte Änderung an einem Dokument", "Last change to a document"), "time", icon: "activity");
+        o.Tile("lastActivity", T("Letzte Änderung an einem Modell", "Last change to a model"), "time", icon: "activity");
 
         o.Field(new MatField("registrationOpen", T("Registrierung offen", "Open sign-up"), "bool")
         {
@@ -89,7 +89,7 @@ public sealed class MatShapePlatform(InstanceService instance, MatPlatformSettin
             Hint = T("Festgelegt durch MAT_PUBLIC_URL (Mattiverse); hier lässt sie sich nicht ändern.", "Set by MAT_PUBLIC_URL (Mattiverse); it cannot be changed here."),
         });
 
-        o.LinkAction("openApp", T("Öffnen", "Open"), "external", "/Documents");
+        o.LinkAction("openApp", T("Öffnen", "Open"), "external", "/Models");
         o.LinkAction("openUsers", T("Benutzer", "Users"), "users", "/Admin/Users");
         o.LinkAction("openConnections", T("Verbindungen", "Connections"), "plug", "/Admin/Connections");
         o.LinkAction("openSystem", T("System", "System"), "settings", "/Admin/System");
@@ -97,8 +97,8 @@ public sealed class MatShapePlatform(InstanceService instance, MatPlatformSettin
             "cleanUp",
             T("Aufräumen", "Clean up"),
             "broom",
-            T("Beendete Sitzungen und vor mehr als 30 Tagen gelöschte Dokumente jetzt endgültig entfernen?",
-              "Remove ended sessions and the documents deleted more than 30 days ago for good now?"));
+            T("Beendete Sitzungen und vor mehr als 30 Tagen gelöschte Modelle jetzt endgültig entfernen?",
+              "Remove ended sessions and the models deleted more than 30 days ago for good now?"));
 
         o.Role("admin", T("Administrator", "Administrator"));
         o.Role("user", T("Benutzer", "User"));
@@ -127,9 +127,9 @@ public sealed class MatShapePlatform(InstanceService instance, MatPlatformSettin
         return new Dictionary<string, MatStateValue>
         {
             ["users"] = new(s.Users),
-            ["documents"] = new(s.Documents),
-            ["sharedDocuments"] = new(s.SharedDocuments),
-            ["linkedDocuments"] = new(s.LinkedDocuments),
+            ["models"] = new(s.Models),
+            ["sharedModels"] = new(s.SharedModels),
+            ["linkedModels"] = new(s.LinkedModels),
             ["studios"] = new(s.Studios),
             ["versions"] = new(s.Versions),
             ["changedLast7Days"] = new(s.ChangedLast7Days),
@@ -203,9 +203,9 @@ public sealed class MatShapePlatform(InstanceService instance, MatPlatformSettin
         }
 
         var result = await instance.CleanUpAsync(ct);
-        log.LogInformation("Clean-up through the platform API by {Caller}: {Sessions} sessions, {Documents} documents", call.Caller, result.Sessions, result.Documents);
+        log.LogInformation("Clean-up through the platform API by {Caller}: {Sessions} sessions, {Models} models", call.Caller, result.Sessions, result.Models);
         return new MatActionResult(true, call.T(
-            $"Aufgeräumt: {result.Sessions} Sitzungen, {result.Documents} Dokumente.",
-            $"Cleaned up: {result.Sessions} sessions, {result.Documents} documents."));
+            $"Aufgeräumt: {result.Sessions} Sitzungen, {result.Models} Modelle.",
+            $"Cleaned up: {result.Sessions} sessions, {result.Models} models."));
     }
 }

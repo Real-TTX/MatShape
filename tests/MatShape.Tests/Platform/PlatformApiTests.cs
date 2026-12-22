@@ -4,7 +4,7 @@ using System.Text.Json;
 using MatPlatform;
 using MatShape.Data;
 using MatShape.Services;
-using MatShape.Services.Documents;
+using MatShape.Services.Models;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace MatShape.Tests.Platform;
@@ -13,7 +13,7 @@ namespace MatShape.Tests.Platform;
 [Collection(AppCollection.Name)]
 public sealed class PlatformApiTests(MatShapeFactory site) : IClassFixture<MatShapeFactory>
 {
-    private static readonly string[] Protected = ["/api/state", "/api/state/documents", "/api/configure", "/api/connections"];
+    private static readonly string[] Protected = ["/api/state", "/api/state/models", "/api/configure", "/api/connections"];
 
     [DbFact]
     public async Task Health_answers_without_a_key()
@@ -43,7 +43,7 @@ public sealed class PlatformApiTests(MatShapeFactory site) : IClassFixture<MatSh
             [MatCapabilities.IdentityOidc, MatCapabilities.MailSmtp],
             root.GetProperty("consumes").EnumerateArray().Select(c => c.GetProperty("capability").GetString()));
         var contributes = root.GetProperty("contributes");
-        Assert.Equal("documents", contributes.GetProperty("launchers")[0].GetProperty("id").GetString());
+        Assert.Equal("models", contributes.GetProperty("launchers")[0].GetProperty("id").GetString());
         Assert.Equal(3, contributes.GetProperty("quickActions").GetArrayLength());
         Assert.Equal(2, contributes.GetProperty("widgets").GetArrayLength());
         Assert.True(root.GetProperty("auth").GetProperty("apiKey").GetBoolean());
@@ -79,7 +79,7 @@ public sealed class PlatformApiTests(MatShapeFactory site) : IClassFixture<MatSh
         using var doc = JsonDocument.Parse(await site.Api().GetStringAsync("/api/state"));
         var values = doc.RootElement.GetProperty("values");
         Assert.Equal(1, values.GetProperty("users").GetProperty("value").GetInt32());
-        foreach (var key in new[] { "documents", "sharedDocuments", "linkedDocuments", "changedLast7Days" })
+        foreach (var key in new[] { "models", "sharedModels", "linkedModels", "changedLast7Days" })
         {
             Assert.True(values.GetProperty(key).GetProperty("value").GetInt32() >= 0, key);
         }
@@ -168,19 +168,19 @@ public sealed class PlatformPublicUrlTests(PublicUrlFactory site) : IClassFixtur
             Assert.Null((await scope.ServiceProvider.GetRequiredService<AccountService>().SettingsAsync()).PublicUrl);
         }
 
-        // the link of a document is built from it
+        // the link of a model is built from it
         long id;
         using (var scope = site.Services.CreateScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
             var owner = db.Users.Single(u => u.Email == MatShapeFactory.AdminEmail).Id;
-            var created = await DocumentService.CreateAsync(db, owner, "Bracket", null, null);
+            var created = await ModelService.CreateAsync(db, owner, "Bracket", null, null);
             Assert.True(created.Ok, created.Error);
             id = created.Value!.Id;
-            Assert.NotNull(await DocumentService.SetLinkAsync(db, owner, id, LinkMode.View, renew: false));
+            Assert.NotNull(await ModelService.SetLinkAsync(db, owner, id, LinkMode.View, renew: false));
         }
 
-        var share = await (await admin.GetAsync($"/Documents/Share?id={id}")).Content.ReadAsStringAsync();
+        var share = await (await admin.GetAsync($"/Models/Share?id={id}")).Content.ReadAsStringAsync();
         Assert.Contains("value=\"" + PublicUrlFactory.PublicUrl + "/s/", share);
     }
 }
@@ -203,7 +203,7 @@ public sealed class ConnectionsTests(MatShapeFactory site) : IClassFixture<MatSh
                 .ToList();
             Assert.Equal([(MatCapabilities.IdentityOidc, "none", true), (MatCapabilities.MailSmtp, "none", true)], uses);
             Assert.Empty(doc.RootElement.GetProperty("offers").EnumerateArray());
-            Assert.Equal("documents", doc.RootElement.GetProperty("contributes").GetProperty("launchers")[0].GetProperty("id").GetString());
+            Assert.Equal("models", doc.RootElement.GetProperty("contributes").GetProperty("launchers")[0].GetProperty("id").GetString());
         }
 
         var admin = new Browser(site);
@@ -226,7 +226,7 @@ public sealed class ConnectionsTests(MatShapeFactory site) : IClassFixture<MatSh
         var person = new Browser(site);
         await person.SignInAsync(name + "@example.com", "Correct-Horse-Battery");
         Assert.NotEqual(HttpStatusCode.OK, (await person.GetAsync("/Admin/Connections")).StatusCode);
-        var documents = await person.GetAsync("/Documents");
+        var documents = await person.GetAsync("/Models");
         Assert.Equal(HttpStatusCode.OK, documents.StatusCode);
         Assert.DoesNotContain("href=\"/Admin/Connections\"", await documents.Content.ReadAsStringAsync());
     }

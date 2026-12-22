@@ -38,13 +38,13 @@ public sealed partial class PlatformDefinitionTests
         var contributes = definition.Contributes!;
 
         var launcher = Assert.Single(contributes.Launchers);
-        Assert.Equal(("documents", "MatShape", "/Documents"), (launcher.Id, launcher.Label, launcher.Url));
+        Assert.Equal(("models", "MatShape", "/Models"), (launcher.Id, launcher.Label, launcher.Url));
         Assert.True(File.Exists(Path.Combine(Repo.Web, "wwwroot", launcher.Icon.TrimStart('/'))), launcher.Icon);
         Assert.Equal(definition.App.Icon, launcher.Icon);
 
-        // a new document and the lists of the menu, all pages of MatShape
-        Assert.Equal(["/Documents/Edit", "/Documents", "/Documents?scope=shared"], contributes.QuickActions.Select(q => q.Url));
-        Assert.All(contributes.QuickActions, q => Assert.Equal("documents", q.Launcher));
+        // a new model and the lists of the menu, all pages of MatShape
+        Assert.Equal(["/Models/Edit", "/Models", "/Models?scope=shared"], contributes.QuickActions.Select(q => q.Url));
+        Assert.All(contributes.QuickActions, q => Assert.Equal("models", q.Launcher));
         Assert.All(contributes.QuickActions, q => Assert.Null(q.Action));
         var routes = Routes();
         Assert.All(
@@ -52,10 +52,10 @@ public sealed partial class PlatformDefinitionTests
             url => Assert.Contains(url.Split('?')[0], routes));
 
         // widgets only from the tiles of the overview, only for administrators (the figures of the whole installation)
-        Assert.Equal(["documents", "users"], contributes.Widgets.Select(w => w.Id));
+        Assert.Equal(["models", "users"], contributes.Widgets.Select(w => w.Id));
         Assert.All(contributes.Widgets, w => Assert.Equal(MatAudience.Admin, w.Audience));
         Assert.Equal((MatWidgetKinds.Tiles, "medium"), (contributes.Widgets[0].Kind, contributes.Widgets[0].Size));
-        Assert.Equal(["documents", "sharedDocuments", "linkedDocuments", "changedLast7Days"], contributes.Widgets[0].Items);
+        Assert.Equal(["models", "sharedModels", "linkedModels", "changedLast7Days"], contributes.Widgets[0].Items);
         Assert.Equal(MatWidgetKinds.Stat, contributes.Widgets[1].Kind);
         Assert.Equal(["users"], contributes.Widgets[1].Items);
         var tiles = definition.Pages.Single(p => p.Id == "overview").Sections.Single(s => s.Kind == "tiles").Items;
@@ -68,7 +68,7 @@ public sealed partial class PlatformDefinitionTests
     {
         var definition = MatPlatformBuilder.Build(MatShapePlatform.Describe, "en");
         Assert.Equal(["openApp", "openUsers", "openConnections", "openSystem", "cleanUp"], definition.Actions.Select(a => a.Id));
-        Assert.Equal(["/Documents", "/Admin/Users", "/Admin/Connections", "/Admin/System", null], definition.Actions.Select(a => a.Url));
+        Assert.Equal(["/Models", "/Admin/Users", "/Admin/Connections", "/Admin/System", null], definition.Actions.Select(a => a.Url));
         var overview = definition.Pages.Single(p => p.Id == "overview").Sections.Single(s => s.Kind == "actions").Items;
         Assert.Contains("openConnections", overview);
 
@@ -88,7 +88,7 @@ public sealed partial class PlatformDefinitionTests
         }
     }
 
-    /// <summary>The routes of the Razor pages (<c>@page "/Documents/Edit"</c>).</summary>
+    /// <summary>The routes of the Razor pages (<c>@page "/Models/Edit"</c>).</summary>
     private static HashSet<string> Routes()
         => Directory.EnumerateFiles(Path.Combine(Repo.Web, "Pages"), "*.cshtml", SearchOption.AllDirectories)
             .Select(f => PageRegex().Match(File.ReadAllText(f)))
